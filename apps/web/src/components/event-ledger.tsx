@@ -40,8 +40,9 @@ export function EventLedger({ events, connected, currencyCode = "USD" }: EventLe
       <div className="ledger-heading">
         <div>
           <h2 id="events-title">System events</h2>
-          <span className={connected ? "stream-live" : ""}>
-            <Radio size={12} /> {connected ? "Live" : "Offline"}
+          <span role="status" className={connected && !paused ? "stream-live" : ""}>
+            {paused ? <Pause size={12} aria-hidden /> : <Radio size={12} aria-hidden />}
+            {paused ? "Paused" : connected ? "Live" : "Offline"}
           </span>
         </div>
         <button
@@ -59,7 +60,14 @@ export function EventLedger({ events, connected, currencyCode = "USD" }: EventLe
           {paused ? "Resume" : "Pause"}
         </button>
       </div>
-      <div className="ledger-scroll">
+      <div
+        className="ledger-scroll"
+        role="region"
+        aria-label="Event history"
+        // Keyboard users need to focus the horizontally scrollable table.
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+        tabIndex={0}
+      >
         <table>
           <thead>
             <tr>
