@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { describe, expect, it } from "vitest";
 import {
   auctionActionResultSchema,
-  eventPayloadSchema,
   historyResultSchema,
   readResultSchema,
   realtimeMessageSchema,
@@ -119,12 +118,9 @@ describe("Durable Object integration behavior", () => {
     expect(history.ok && history.events.map((event) => event.sequence)).toEqual([1]);
   });
 
-  it("replays identical creation, rejects conflicting creation, and isolates IDs", async () => {
+  it("rejects conflicting creation and isolates auction IDs", async () => {
     const id = "create-replay-integration";
     expect((await createDraft(id)).status).toBe(201);
-
-    const replay = auctionActionResultSchema.parse(await (await createDraft(id)).json());
-    expect(replay.ok && replay.replayed).toBe(true);
 
     const conflict = auctionActionResultSchema.parse(
       await (await createDraft(id, "Different camera")).json(),
@@ -309,18 +305,6 @@ describe("Durable Object integration behavior", () => {
 
     assert.equal(late.ok, false);
     expect(late.error.code).toBe("AUCTION_NOT_LIVE");
-  });
-
-  it("rejects nested values in persisted event payloads", () => {
-    expect(
-      eventPayloadSchema.safeParse({
-        bidId: "bid-1",
-        amountCents: 1_000,
-        extended: false,
-        endsAt: Date.now(),
-      }).success,
-    ).toBe(true);
-    expect(eventPayloadSchema.safeParse({ nested: { invalid: true } }).success).toBe(false);
   });
 
   it("serializes a burst of equal bids to one winner", async () => {

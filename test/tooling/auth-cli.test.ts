@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { importJWK, jwtVerify } from "jose";
+import { createLocalJWKSet, jwtVerify } from "jose";
 import { afterEach, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -31,28 +31,12 @@ function keyFiles() {
   return { privatePath, publicPath };
 }
 
-it("creates a private signing key and a matching public-only JWKS", () => {
-  const { privatePath, publicPath } = keyFiles();
-
-  const privateKey = z
-    .object({ d: z.string(), kid: z.string() })
-    .parse(JSON.parse(readFileSync(privatePath, "utf8")));
-
-  const jwks = z
-    .object({ keys: z.array(z.object({ kid: z.string(), d: z.string().optional() })) })
-    .parse(JSON.parse(readFileSync(publicPath, "utf8")));
-
-  expect(jwks.keys).toHaveLength(1);
-  expect(jwks.keys[0].kid).toBe(privateKey.kid);
-  expect(jwks.keys[0].d).toBeUndefined();
-});
-
 it.skipIf(process.platform === "win32")("restricts the private key file to its owner", () => {
   const { privatePath } = keyFiles();
   expect(statSync(privatePath).mode & 0o777).toBe(0o600);
 });
 
-it("issues verifiable tokens with the requested auction identity, role, issuer and audience", async () => {
+it("verifies a token with the generated public-only JWKS and requested claims", async () => {
   const { privatePath, publicPath } = keyFiles();
 
   const result = spawnSync(
@@ -78,16 +62,22 @@ it("issues verifiable tokens with the requested auction identity, role, issuer a
   expect(result.status, result.stderr).toBe(0);
 
   const jwks = z
-    .object({ keys: z.array(z.record(z.string(), z.string())) })
+    .object({ keys: z.tuple([z.object({ kid: z.string() }).catchall(z.string())]) })
     .parse(JSON.parse(readFileSync(publicPath, "utf8")));
 
-  const key = await importJWK(jwks.keys[0], "ES256");
+  expect(jwks.keys[0]).not.toHaveProperty("d");
 
-  const { payload } = await jwtVerify(result.stdout.trim(), key, {
-    issuer: "https://auction.example.test",
-    audience: "synthetic-auction",
-  });
+  const { payload, protectedHeader } = await jwtVerify(
+    result.stdout.trim(),
+    createLocalJWKSet(jwks),
+    {
+      issuer: "https://auction.example.test",
+      audience: "synthetic-auction",
+      algorithms: ["ES256"],
+    },
+  );
 
+  expect(protectedHeader.kid).toBe(jwks.keys[0].kid);
   expect(payload.sub).toBe("synthetic-seller");
   expect(payload.role).toBe("seller");
   expect(payload.exp).toBeDefined();
