@@ -81,7 +81,7 @@ function AuctionRoom({
   const [initial] = useState(() => {
     const route = { routeAuctionId, routeApiBaseUrl, autoJoin };
 
-    if (!storageReady) {
+    if (!storageReady || typeof window === "undefined") {
       return restoreRoomConfig(route, null);
     }
 

@@ -80,28 +80,119 @@ function CountdownRing({ seconds, total }: CountdownRingProps) {
   );
 }
 
-export function AuctionPanel({
+function emptyAction(props: AuctionPanelProps) {
+  if (props.hasCredentials) {
+    return {
+      icon: Gavel,
+      title: "No auction loaded",
+      description: "Create the vintage-camera demo lot in this room.",
+      label: "Create demo lot",
+      pending: props.pendingAction === "create",
+      disabled: !props.hasSellerToken || Boolean(props.pendingAction),
+      run: () => void props.onCreate(),
+    };
+  }
+
+  if (props.showJoinDemo) {
+    return {
+      icon: UserPlus,
+      title: "Join this live auction",
+      description:
+        "Get a distinct guest identity for this auction and start bidding. No token setup needed.",
+      label: props.joiningDemo ? "Joining auction…" : "Join as a new bidder",
+      pending: props.joiningDemo,
+      disabled: props.joiningDemo,
+      run: () => void props.onJoinDemo(),
+    };
+  }
+
+  if (props.roomAuctionId) {
+    return {
+      icon: Sparkles,
+      title: "Connect to this auction",
+      description: "Open room setup to connect credentials for this auction.",
+      label: "Connect credentials",
+      pending: false,
+      disabled: false,
+      run: props.onOpenSetup,
+    };
+  }
+
+  return {
+    icon: Sparkles,
+    title: "Start a live demo",
+    description:
+      "We’ll create a private test room, start the camera lot, and connect live updates. No tokens or terminal needed.",
+    label: props.launchingDemo ? "Starting your room…" : "Launch instant demo",
+    pending: props.launchingDemo,
+    disabled: props.launchingDemo,
+    run: () => void props.onLaunchDemo(),
+  };
+}
+
+function EmptyAuctionPanel(props: AuctionPanelProps) {
+  const action = emptyAction(props);
+  const Icon = action.icon;
+  const showIcon = props.hasCredentials || props.showJoinDemo || !props.roomAuctionId;
+
+  return (
+    <aside className="auction-panel empty-auction" aria-label="Auction controls">
+      <div className="empty-auction-mark">
+        <Icon size={34} />
+      </div>
+      <h1>{action.title}</h1>
+      <p>{action.description}</p>
+      <button
+        className="primary-button"
+        type="button"
+        disabled={action.disabled}
+        onClick={action.run}
+      >
+        {action.pending ? (
+          <LoaderCircle className="spin" size={19} />
+        ) : (
+          showIcon && <Icon size={19} />
+        )}
+        {action.label}
+      </button>
+      {(!props.roomAuctionId || props.showJoinDemo) && (
+        <span className="demo-note">Short-lived identity · expires in 15 minutes</span>
+      )}
+      {!props.hasCredentials && (
+        <button className="text-button" type="button" onClick={props.onOpenSetup}>
+          Advanced setup
+        </button>
+      )}
+    </aside>
+  );
+}
+
+export function AuctionPanel(props: AuctionPanelProps) {
+  return props.auction ? (
+    <LoadedAuctionPanel {...props} auction={props.auction} />
+  ) : (
+    <EmptyAuctionPanel {...props} />
+  );
+}
+
+interface LoadedAuctionPanelProps extends AuctionPanelProps {
+  auction: AuctionView;
+}
+
+function LoadedAuctionPanel({
   auction,
-  roomAuctionId,
   bidderLabel,
   hasSellerToken,
   hasBidderToken,
-  hasCredentials,
-  launchingDemo,
-  joiningDemo,
   pendingAction,
   additionalBidderUrl,
   onBid,
-  onCreate,
   onCommand,
-  onJoinDemo,
-  onLaunchDemo,
   onOpenSetup,
-  showJoinDemo,
-}: AuctionPanelProps) {
-  const remainingSeconds = useRemainingSeconds(auction?.endsAt);
-  const nextMinimum = auction?.nextMinimumBidCents ?? 10_000;
-  const isLive = auction?.state === "LIVE";
+}: LoadedAuctionPanelProps) {
+  const remainingSeconds = useRemainingSeconds(auction.endsAt);
+  const nextMinimum = auction.nextMinimumBidCents ?? 10_000;
+  const isLive = auction.state === "LIVE";
 
   const form = useForm({
     defaultValues: { amount: (nextMinimum / 100).toFixed(2) },
@@ -117,89 +208,6 @@ export function AuctionPanel({
   useEffect(() => {
     form.setFieldValue("amount", (nextMinimum / 100).toFixed(2));
   }, [form, nextMinimum]);
-
-  if (!auction) {
-    const hasRoomRoute = Boolean(roomAuctionId);
-
-    return (
-      <aside className="auction-panel empty-auction" aria-label="Auction controls">
-        <div className="empty-auction-mark">
-          {hasCredentials ? (
-            <Gavel size={34} />
-          ) : showJoinDemo ? (
-            <UserPlus size={34} />
-          ) : (
-            <Sparkles size={34} />
-          )}
-        </div>
-        <h1>
-          {hasCredentials
-            ? "No auction loaded"
-            : showJoinDemo
-              ? "Join this live auction"
-              : hasRoomRoute
-                ? "Connect to this auction"
-                : "Start a live demo"}
-        </h1>
-        <p>
-          {hasCredentials
-            ? "Create the vintage-camera demo lot in this room."
-            : showJoinDemo
-              ? "Get a distinct guest identity for this auction and start bidding. No token setup needed."
-              : hasRoomRoute
-                ? "Open room setup to connect credentials for this auction."
-                : "We’ll create a private test room, start the camera lot, and connect live updates. No tokens or terminal needed."}
-        </p>
-        {hasCredentials ? (
-          <button
-            className="primary-button"
-            type="button"
-            disabled={!hasSellerToken || Boolean(pendingAction)}
-            onClick={() => void onCreate()}
-          >
-            {pendingAction === "create" ? (
-              <LoaderCircle className="spin" size={19} />
-            ) : (
-              <Gavel size={19} />
-            )}
-            Create demo lot
-          </button>
-        ) : showJoinDemo ? (
-          <button
-            className="primary-button"
-            type="button"
-            disabled={joiningDemo}
-            onClick={() => void onJoinDemo()}
-          >
-            {joiningDemo ? <LoaderCircle className="spin" size={19} /> : <UserPlus size={19} />}
-            {joiningDemo ? "Joining auction…" : "Join as a new bidder"}
-          </button>
-        ) : hasRoomRoute ? (
-          <button className="primary-button" type="button" onClick={onOpenSetup}>
-            Connect credentials
-          </button>
-        ) : (
-          <button
-            className="primary-button"
-            type="button"
-            disabled={launchingDemo}
-            onClick={() => void onLaunchDemo()}
-          >
-            {launchingDemo ? <LoaderCircle className="spin" size={19} /> : <Sparkles size={19} />}
-            {launchingDemo ? "Starting your room…" : "Launch instant demo"}
-          </button>
-        )}
-        {!hasRoomRoute || showJoinDemo ? (
-          <span className="demo-note">Short-lived identity · expires in 15 minutes</span>
-        ) : null}
-        {!hasCredentials && (
-          <button className="text-button" type="button" onClick={onOpenSetup}>
-            Advanced setup
-          </button>
-        )}
-      </aside>
-    );
-  }
 
   return (
     <aside className="auction-panel" aria-labelledby="auction-title">
@@ -299,59 +307,85 @@ export function AuctionPanel({
         </button>
       </form>
 
-      <div className="seller-controls">
-        <div className="seller-heading">
-          <span>Seller controls</span>
-          {!hasSellerToken && (
-            <button className="text-button" type="button" onClick={onOpenSetup}>
-              Add token
-            </button>
-          )}
-        </div>
-        <div className="seller-actions">
-          {auction.state === "DRAFT" ? (
-            <button
-              className="secondary-button"
-              type="button"
-              disabled={!hasSellerToken || Boolean(pendingAction)}
-              onClick={() => void onCommand("start")}
-            >
-              <Play size={17} /> Start lot
-            </button>
-          ) : (
-            <button
-              className="secondary-button"
-              type="button"
-              disabled={
-                auction.state !== "LIVE" ||
-                remainingSeconds > 0 ||
-                !hasSellerToken ||
-                Boolean(pendingAction)
-              }
-              onClick={() => void onCommand("close")}
-            >
-              <Clock3 size={17} /> Close ended lot
-            </button>
-          )}
+      <SellerControls
+        auction={auction}
+        remainingSeconds={remainingSeconds}
+        hasSellerToken={hasSellerToken}
+        pendingAction={pendingAction}
+        onCommand={onCommand}
+        onOpenSetup={onOpenSetup}
+      />
+    </aside>
+  );
+}
+
+interface SellerControlsProps extends Pick<
+  AuctionPanelProps,
+  "hasSellerToken" | "pendingAction" | "onCommand" | "onOpenSetup"
+> {
+  auction: AuctionView;
+  remainingSeconds: number;
+}
+
+function SellerControls({
+  auction,
+  remainingSeconds,
+  hasSellerToken,
+  pendingAction,
+  onCommand,
+  onOpenSetup,
+}: SellerControlsProps) {
+  return (
+    <div className="seller-controls">
+      <div className="seller-heading">
+        <span>Seller controls</span>
+        {!hasSellerToken && (
+          <button className="text-button" type="button" onClick={onOpenSetup}>
+            Add token
+          </button>
+        )}
+      </div>
+      <div className="seller-actions">
+        {auction.state === "DRAFT" ? (
           <button
-            className="secondary-button danger-button"
+            className="secondary-button"
+            type="button"
+            disabled={!hasSellerToken || Boolean(pendingAction)}
+            onClick={() => void onCommand("start")}
+          >
+            <Play size={17} /> Start lot
+          </button>
+        ) : (
+          <button
+            className="secondary-button"
             type="button"
             disabled={
-              !["DRAFT", "LIVE"].includes(auction.state) ||
+              auction.state !== "LIVE" ||
+              remainingSeconds > 0 ||
               !hasSellerToken ||
               Boolean(pendingAction)
             }
-            onClick={() => void onCommand("cancel")}
+            onClick={() => void onCommand("close")}
           >
-            {pendingAction === "cancel" ? (
-              <RotateCcw className="spin" size={17} />
-            ) : (
-              <XCircle size={17} />
-            )}
-            Cancel lot
+            <Clock3 size={17} /> Close ended lot
           </button>
-        </div>
+        )}
+        <button
+          className="secondary-button danger-button"
+          type="button"
+          disabled={
+            !["DRAFT", "LIVE"].includes(auction.state) || !hasSellerToken || Boolean(pendingAction)
+          }
+          onClick={() => void onCommand("cancel")}
+        >
+          {pendingAction === "cancel" ? (
+            <RotateCcw className="spin" size={17} />
+          ) : (
+            <XCircle size={17} />
+          )}
+          Cancel lot
+        </button>
       </div>
-    </aside>
+    </div>
   );
 }
