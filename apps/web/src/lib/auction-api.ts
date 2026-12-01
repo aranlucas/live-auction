@@ -41,6 +41,25 @@ export class AuctionApiError extends Error {
   }
 }
 
+async function readResponse<T>(response: Response, schema: z.ZodType<T>): Promise<T> {
+  if (response.ok) {
+    return schema.parse(await response.json());
+  }
+
+  const failure = operationFailureSchema.safeParse(await response.json().catch(() => null));
+
+  if (failure.success) {
+    const { code, message } = failure.data.error;
+    throw new AuctionApiError(response.status, code, message);
+  }
+
+  throw new AuctionApiError(
+    response.status,
+    "HTTP_ERROR",
+    `The auction API returned HTTP ${response.status}.`,
+  );
+}
+
 function endpoint(config: TestRoomConfig, path = ""): URL {
   return apiEndpoint(
     config.apiBaseUrl,
@@ -53,7 +72,7 @@ export async function requestDemoSession(apiBaseUrl: string): Promise<TestRoomCo
     method: "POST",
   });
 
-  const result = demoSessionResultSchema.parse(await response.json());
+  const result = await readResponse(response, demoSessionResultSchema);
 
   if (!result.ok) {
     throw new AuctionApiError(result.error.status, result.error.code, result.error.message);
@@ -77,7 +96,7 @@ export async function requestDemoBidderSession(
     { method: "POST" },
   );
 
-  const result = demoBidderSessionResultSchema.parse(await response.json());
+  const result = await readResponse(response, demoBidderSessionResultSchema);
 
   if (!result.ok) {
     throw new AuctionApiError(result.error.status, result.error.code, result.error.message);
@@ -101,8 +120,7 @@ async function request<T>(
   const headers = new Headers(init?.headers);
   headers.set("Authorization", `Bearer ${token}`);
   const response = await fetch(url, { ...init, headers });
-  const value: unknown = await response.json();
-  const result = schema.parse(value);
+  const result = await readResponse(response, schema);
   const failure = operationFailureSchema.safeParse(result);
 
   if (failure.success) {
