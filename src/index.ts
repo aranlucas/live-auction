@@ -25,6 +25,11 @@ import {
   type OperationFailure,
 } from "./model";
 import { fanoutShard } from "./realtime-topology";
+import {
+  AUCTION_SUBPROTOCOL,
+  AUTH_SUBPROTOCOL_PREFIX,
+  parseWebSocketProtocols,
+} from "./realtime-protocol";
 import { buildOpenApiDocument, registerOpenApi } from "./openapi";
 
 export { Auction } from "./auction";
@@ -68,23 +73,21 @@ const websocketHeadersSchema = z
     "sec-websocket-protocol": z.string(),
   })
   .superRefine((headers, context) => {
-    const protocols = headers["sec-websocket-protocol"]
-      .split(",")
-      .map((protocol) => protocol.trim());
+    const protocols = parseWebSocketProtocols(headers["sec-websocket-protocol"]);
 
-    if (!protocols.includes("auction.v1")) {
+    if (!protocols.includes(AUCTION_SUBPROTOCOL)) {
       context.addIssue({
         code: "custom",
         path: ["sec-websocket-protocol"],
-        message: "must include auction.v1",
+        message: `must include ${AUCTION_SUBPROTOCOL}`,
       });
     }
 
-    if (!protocols.some((protocol) => protocol.startsWith("auth."))) {
+    if (!protocols.some((protocol) => protocol.startsWith(AUTH_SUBPROTOCOL_PREFIX))) {
       context.addIssue({
         code: "custom",
         path: ["sec-websocket-protocol"],
-        message: "must include auth.<JWT>",
+        message: `must include ${AUTH_SUBPROTOCOL_PREFIX}<JWT>`,
       });
     }
   });
@@ -465,7 +468,7 @@ app.get(
     const shard = fanoutShard(context.get("actor").id);
     const headers = new Headers(context.req.raw.headers);
     headers.delete("Authorization");
-    headers.set("Sec-WebSocket-Protocol", "auction.v1");
+    headers.set("Sec-WebSocket-Protocol", AUCTION_SUBPROTOCOL);
     headers.set("X-Auction-Id", auctionId);
 
     return exports.AuctionFanout.getByName(`${auctionId}:${shard}`).fetch(

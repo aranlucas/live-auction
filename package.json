@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./model": "./src/model.ts"
+    "./model": "./src/model.ts",
+    "./realtime-protocol": "./src/realtime-protocol.ts"
   },
   "scripts": {
     "auth:keygen": "tsx scripts/auth-keygen.ts",

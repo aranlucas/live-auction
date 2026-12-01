@@ -11,6 +11,12 @@ import {
   readResultSchema,
   type AuctionEvent,
 } from "cloudflare-live-auction/model";
+import {
+  AUCTION_SUBPROTOCOL,
+  AUTH_SUBPROTOCOL_PREFIX,
+  HEARTBEAT_PING,
+  HEARTBEAT_PONG,
+} from "cloudflare-live-auction/realtime-protocol";
 import { bestReadToken, readAuction, readHistory, realtimeUrl } from "#/lib/auction-api";
 
 import type { TestRoomConfig } from "#/lib/room-config";
@@ -105,14 +111,16 @@ export function useAuctionRoom(config: TestRoomConfig) {
       );
       queryClient.invalidateQueries({ queryKey: historyKey }).catch(globalThis.reportError);
     },
-    protocols: readToken ? ["auction.v1", `auth.${readToken}`] : undefined,
+    protocols: readToken
+      ? [AUCTION_SUBPROTOCOL, `${AUTH_SUBPROTOCOL_PREFIX}${readToken}`]
+      : undefined,
     shouldReconnect: () => true,
     reconnectAttempts: 20,
     reconnectInterval: (attempt) => Math.min(500 * 2 ** attempt, 10_000),
     retryOnError: true,
     heartbeat: {
-      message: "ping",
-      returnMessage: "pong",
+      message: HEARTBEAT_PING,
+      returnMessage: HEARTBEAT_PONG,
       interval: 20_000,
       timeout: 30_000,
     },

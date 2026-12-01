@@ -6,6 +6,7 @@ import {
   realtimeQuerySchema,
   type RealtimeEventMessage,
 } from "./model";
+import { AUCTION_SUBPROTOCOL, HEARTBEAT_PING, HEARTBEAT_PONG } from "./realtime-protocol";
 
 const MAX_CONNECTIONS_PER_SHARD = 2_000;
 
@@ -124,13 +125,13 @@ export class AuctionFanout extends DurableObject<Env> {
     return new Response(null, {
       status: 101,
       webSocket: client,
-      headers: { "Sec-WebSocket-Protocol": "auction.v1" },
+      headers: { "Sec-WebSocket-Protocol": AUCTION_SUBPROTOCOL },
     });
   }
 
   webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): void {
-    if (message === "ping") {
-      socket.send("pong");
+    if (message === HEARTBEAT_PING) {
+      socket.send(HEARTBEAT_PONG);
     }
   }
 

@@ -17,6 +17,7 @@ import {
   realtimeMessageSchema,
   realtimeQuerySchema,
 } from "./model";
+import { AUCTION_SUBPROTOCOL, AUTH_SUBPROTOCOL_PREFIX } from "./realtime-protocol";
 
 const jsonContent = (schema: ZodType) => ({
   "application/json": { schema },
@@ -176,8 +177,7 @@ export function registerOpenApi<Environment extends HonoEnvironment>(
     method: "get",
     path: "/v1/auctions/{auctionId}/events",
     summary: "Connect to sharded realtime updates",
-    description:
-      "Use WebSocket subprotocols auction.v1 and auth.<JWT>. Reconnect with afterSequence to receive bounded catch-up events in the snapshot.",
+    description: `Use WebSocket subprotocols ${AUCTION_SUBPROTOCOL} and ${AUTH_SUBPROTOCOL_PREFIX}<JWT>. Reconnect with afterSequence to receive bounded catch-up events in the snapshot.`,
     security: [{ bearerAuth: [] }],
     request: { params: auctionParamsSchema, query: realtimeQuerySchema },
     responses: {
