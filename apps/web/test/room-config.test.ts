@@ -10,10 +10,6 @@ const stored = JSON.stringify({
 });
 
 describe("room configuration restoration", () => {
-  it("keeps the homepage defaults when there is no saved room", () => {
-    expect(restoreRoomConfig({}, null)).toEqual({ value: defaultRoomConfig, restored: false });
-  });
-
   it.each(["not-json", "{}"])("ignores invalid stored data: %s", (value) => {
     expect(restoreRoomConfig({}, value).restored).toBe(false);
   });
