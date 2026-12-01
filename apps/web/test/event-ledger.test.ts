@@ -39,12 +39,14 @@ it("freezes the current events when paused and catches up when resumed", async (
     await render([event(1), event(2), event(3)]);
     expect(container.textContent).toContain("seller-2");
     expect(container.textContent).not.toContain("seller-3");
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("Paused");
     await act(() => {
       container.querySelector("button")?.click();
 
       return Promise.resolve();
     });
     expect(container.textContent).toContain("seller-3");
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("Live");
   } finally {
     await act(() => Promise.resolve(root.unmount()));
     vi.unstubAllGlobals();
