@@ -179,6 +179,7 @@ describe("Durable Object integration behavior", () => {
     });
 
     expect(response.status).toBe(101);
+    expect(response.headers.get("Sec-WebSocket-Protocol")).toBe("auction.v1");
     const socket = response.webSocket;
     expect(socket).not.toBeNull();
 

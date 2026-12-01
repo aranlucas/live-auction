@@ -1,6 +1,7 @@
 import { createLocalJWKSet, createRemoteJWKSet, jwtVerify } from "jose";
 import { z } from "zod";
 import { actorSchema, type Actor } from "./model";
+import { AUTH_SUBPROTOCOL_PREFIX, parseWebSocketProtocols } from "./realtime-protocol";
 
 const jwtClaimsSchema = z.object({
   sub: z.string().min(1).max(200),
@@ -60,13 +61,6 @@ export async function authenticate(request: Request, env: Env): Promise<Actor> {
   }
 }
 
-export function websocketProtocols(request: Request): string[] {
-  return (request.headers.get("Sec-WebSocket-Protocol") ?? "")
-    .split(",")
-    .map((protocol) => protocol.trim())
-    .filter(Boolean);
-}
-
 function extractBearerToken(request: Request): string | null {
   const authorization = request.headers.get("Authorization");
 
@@ -74,9 +68,11 @@ function extractBearerToken(request: Request): string | null {
     return authorization.slice("Bearer ".length);
   }
 
-  const authProtocol = websocketProtocols(request).find((protocol) => protocol.startsWith("auth."));
+  const authProtocol = parseWebSocketProtocols(request.headers.get("Sec-WebSocket-Protocol")).find(
+    (protocol) => protocol.startsWith(AUTH_SUBPROTOCOL_PREFIX),
+  );
 
-  return authProtocol ? authProtocol.slice("auth.".length) : null;
+  return authProtocol ? authProtocol.slice(AUTH_SUBPROTOCOL_PREFIX.length) : null;
 }
 
 function createVerifier(env: Env) {

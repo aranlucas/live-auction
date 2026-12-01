@@ -52,7 +52,10 @@ class ScriptedSocket extends EventTarget {
   onerror: ((event: Event) => void) | null = null;
   send = vi.fn();
 
-  constructor(readonly url: string) {
+  constructor(
+    readonly url: string,
+    readonly protocols?: string | string[],
+  ) {
     super();
     ScriptedSocket.instances.push(this);
   }
@@ -67,7 +70,11 @@ class ScriptedSocket extends EventTarget {
   }
 
   receive<T>(value: T) {
-    const event = new MessageEvent("message", { data: JSON.stringify(value) });
+    this.receiveText(JSON.stringify(value));
+  }
+
+  receiveText(data: string) {
+    const event = new MessageEvent("message", { data });
     Object.defineProperty(event, "target", { value: this });
     this.onmessage?.(event);
   }
@@ -299,6 +306,7 @@ describe("useAuctionRoom snapshot ordering", () => {
 
   it("reconnects before accepting messages for already cached credentials", async () => {
     const oldSocket = await connect();
+    expect(oldSocket.protocols).toEqual(["auction.v1", "auth.local-test-token"]);
     const nextConfig = { ...roomConfig, viewerToken: "cached-local-token" };
     client.setQueryData(
       ["auction", nextConfig.apiBaseUrl, nextConfig.auctionId, nextConfig.viewerToken],
@@ -306,6 +314,7 @@ describe("useAuctionRoom snapshot ordering", () => {
     );
     await render(nextConfig);
     expect(ScriptedSocket.instances).toHaveLength(2);
+    expect(latestSocket().protocols).toEqual(["auction.v1", "auth.cached-local-token"]);
     expect(oldSocket.readyState).toBe(ScriptedSocket.CLOSED);
     await snapshot(oldSocket, auction(50));
     expect(visibleAuction()).toEqual(auction(1));
@@ -314,7 +323,7 @@ describe("useAuctionRoom snapshot ordering", () => {
   it("ignores malformed and heartbeat messages", async () => {
     const socket = await connect();
     await act(() => {
-      socket.receive("pong");
+      socket.receiveText("pong");
       socket.receive({ type: "auction.snapshot", auction: { version: 99 } });
 
       return Promise.resolve();
