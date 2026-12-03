@@ -62,7 +62,7 @@ ID, and the matching tokens. Create the lot as seller, start it, then bid.
 
 ## Checks and generated files
 
-Run `pnpm check` for the full local gate, including builds and deployment dry runs. For individual
+Run `pnpm check` for the CI job that checks, tests, builds, and dry-runs deployments. For individual
 checks, use the scripts in the root and web [package files](../package.json)
 ([web](../apps/web/package.json)).
 
@@ -84,6 +84,31 @@ pnpm --filter gavel-live-web test:render
 Vitest starts and closes a local Vite preview, including cleanup after failed startup. The two
 signed-out SSR cases need no credentials or auction API. `GAVEL_RENDER_BASE_URL` can instead target
 an existing `127.0.0.1` preview; the suite leaves that server running.
+
+### Browser CI
+
+On a fresh Linux machine, install Chromium and its system libraries once:
+
+```sh
+pnpm exec e2e-web install chromium --with-deps
+```
+
+Start the isolated Worker in one terminal:
+
+```sh
+pnpm exec vite --host 127.0.0.1 --port 8787 --strictPort --mode e2e
+```
+
+In another terminal, run the browser harness:
+
+```sh
+pnpm exec tsc -p e2e/tsconfig.json
+pnpm exec e2e run
+```
+
+The engine installs its pinned Chromium headless shell on first use and starts the web client.
+The CI matrix also checks four historical UI regressions. Use a fresh checkout per matrix entry
+when running the workflow locally, since each regression job replaces source files.
 
 `pnpm test:production -- <worker-url>` runs a separate integration script against a deployed API.
 It creates auctions with unique IDs and performs real writes, so run it only against an environment
