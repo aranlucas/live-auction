@@ -51,7 +51,6 @@ jobs:
 
   e2e:
     strategy:
-      max-parallel: 1
       fail-fast: false
       matrix:
         version: [fixed, cents-before, storage-before, currency-before, pattern-before]
