@@ -67,8 +67,6 @@ jobs:
           require-lockfile: true
       - name: Typecheck browser harness
         run: pnpm exec tsc -p e2e/tsconfig.json
-      - name: Install Chromium
-        run: pnpm exec e2e-web install chromium --with-deps
       - name: Restore only the defective component for CI reproduction
         if: matrix.version != 'fixed'
         env:
