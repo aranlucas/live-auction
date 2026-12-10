@@ -1,9 +1,5 @@
 import type { Auction } from "@/auction";
 
-declare module "cloudflare:workers" {
-  interface ProvidedEnv extends Env {}
-}
-
 declare global {
   namespace Cloudflare {
     interface Env {
