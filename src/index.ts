@@ -207,7 +207,9 @@ const auctionScope = createMiddleware<AppEnvironment>(async (context, next) => {
   await next();
 });
 
-const app = new OpenAPIHono<AppEnvironment>({ strict: false });
+// The explicit annotation breaks a type cycle: cloudflare.config.ts infers Env from this
+// module's exports, and AppEnvironment depends on Env.
+const app: OpenAPIHono<AppEnvironment> = new OpenAPIHono<AppEnvironment>({ strict: false });
 
 registerOpenApi(app);
 
