@@ -3,6 +3,14 @@ import { createRoot, type Root } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { auctionViewSchema, type AuctionView } from "cloudflare-live-auction/model";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { toast } from "sonner";
+import { AuctionRoomPage } from "@/components/auction-room-page";
 import { useAuctionRoom } from "@/hooks/use-auction-room";
 import { type TestRoomConfig } from "@/lib/room-config";
 
@@ -435,4 +443,102 @@ describe("useAuctionRoom snapshot ordering", () => {
     await nextPoll;
     expect(visibleAuction()).toEqual(auction(9));
   });
+});
+
+describe("late bid replies", () => {
+  it.each(["accepted", "rejected"])(
+    "keeps the winning bid and bidding closed after a delayed %s bid",
+    async (outcome) => {
+      client.setQueryData(
+        ["room-config"],
+        JSON.stringify({ ...roomConfig, bidderToken: "test-bidder" }),
+      );
+
+      const page = createElement(AuctionRoomPage, {
+        routeAuctionId: roomConfig.auctionId,
+        routeApiBaseUrl: roomConfig.apiBaseUrl,
+      });
+
+      const router = createRouter({
+        routeTree: createRootRoute({ component: () => page }),
+        history: createMemoryHistory(),
+      });
+
+      await router.load();
+
+      await act(() => {
+        root.render(
+          createElement(QueryClientProvider, { client }, createElement(RouterProvider, { router })),
+        );
+
+        return Promise.resolve();
+      });
+      await complete(nextRead(), auction(7));
+      const socket = latestSocket();
+
+      await act(() => {
+        socket.open();
+        container.querySelector<HTMLButtonElement>(".bid-button")?.click();
+
+        return Promise.resolve();
+      });
+      const bid = nextRead();
+      const previousToasts = toast.getHistory().length;
+
+      const closed: AuctionView = {
+        ...auction(10),
+        state: "CLOSED",
+        leaderId: "winner",
+        winnerId: "winner",
+        closedAt: 71000,
+      };
+
+      await snapshot(socket, closed);
+      expect(container.querySelector(".state-label")?.textContent).toBe("CLOSED");
+
+      if (outcome === "accepted") {
+        const accepted = { ...auction(8), currentPriceCents: 7100, nextMinimumBidCents: 7200 };
+
+        bid.resolve(
+          Response.json({
+            ok: true,
+            auction: accepted,
+            replayed: false,
+            event: {
+              type: "bid.accepted",
+              sequence: 8,
+              actorId: "bidder",
+              occurredAt: 5000,
+              payload: {
+                bidId: "bid-8",
+                amountCents: 7100,
+                extended: false,
+                endsAt: accepted.endsAt,
+              },
+            },
+          }),
+        );
+        await flush();
+        await complete(nextRead(), accepted);
+      } else {
+        bid.resolve(
+          Response.json(
+            { ok: false, error: { status: 409, code: "BID_TOO_LOW", message: "Outbid" } },
+            { status: 409 },
+          ),
+        );
+      }
+
+      await flush();
+      expect(toast.getHistory().slice(previousToasts)).toMatchObject([
+        outcome === "accepted"
+          ? { type: "success", title: "bid.accepted" }
+          : { type: "error", title: "BID_TOO_LOW: Outbid" },
+      ]);
+      expect(container.querySelector(".state-label")?.textContent).toBe("CLOSED");
+      expect(container.querySelector(".current-price strong")?.textContent).toBe("$100");
+      expect(container.querySelector(".current-price em")?.textContent).toBe("winner");
+      expect(container.querySelector<HTMLButtonElement>(".bid-button")?.disabled).toBe(true);
+    },
+  );
 });
