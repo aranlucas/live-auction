@@ -264,6 +264,54 @@ describe("useAuctionRoom snapshot ordering", () => {
     expect(historyReads.length).toBeLessThanOrEqual(2);
   });
 
+  it("shows the final ledger when a closing snapshot overtakes the first history read", async () => {
+    const live = {
+      ...auction(3),
+      leaderId: "alice",
+      bidCount: 1,
+      currentPriceCents: 1000,
+      nextMinimumBidCents: 1100,
+    };
+
+    const closed: AuctionView = {
+      ...live,
+      version: 4,
+      state: "CLOSED",
+      closedAt: live.endsAt,
+      winnerId: "alice",
+    };
+
+    const close = {
+      sequence: 4,
+      type: "auction.closed",
+      actorId: "system",
+      occurredAt: live.endsAt,
+      payload: { winnerId: "alice", amountCents: 1000 },
+    };
+
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(Response.json({ ok: true, auction: live }))
+      .mockImplementationOnce(
+        (_input, init) =>
+          new Promise<Response>((resolve) => {
+            pending.push({ signal: init?.signal, resolve });
+          }),
+      )
+      .mockImplementation(() =>
+        Promise.resolve(Response.json({ ok: true, auction: closed, events: [close] })),
+      );
+
+    await render();
+    const delayed = nextRead();
+    const socket = latestSocket();
+    await act(() => Promise.resolve(socket.open()));
+    await snapshot(socket, closed);
+    delayed.resolve(Response.json({ ok: true, auction: live, events: [] }));
+    await flush();
+    expect(visibleAuction()).toEqual(closed);
+    expect(room.events).toEqual([close]);
+  });
+
   it("keeps a newer socket price and deadline after a delayed HTTP response", async () => {
     const socket = await connect();
     const poll = room.auctionQuery.refetch();
