@@ -279,7 +279,11 @@ function AuctionRoom({
             pendingAction={pendingAction}
             additionalBidderUrl={additionalBidderUrl}
             onBid={async (amountCents) => {
-              await mutation.mutateAsync({ type: "bid", amountCents });
+              try {
+                await mutation.mutateAsync({ type: "bid", amountCents });
+              } catch {
+                // The mutation's onError already reports the rejection to the bidder.
+              }
             }}
             onCreate={async () => {
               await mutation.mutateAsync({ type: "create" });
