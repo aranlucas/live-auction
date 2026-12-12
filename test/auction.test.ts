@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { env, exports } from "cloudflare:workers";
 import { listDurableObjectIds, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   auctionActionResultSchema,
@@ -505,6 +505,56 @@ describe("live auction API", () => {
 
     assert.equal(newLateBid.ok, false);
     expect(["AUCTION_ENDED", "AUCTION_NOT_LIVE"]).toContain(newLateBid.error.code);
+  });
+
+  it("preserves the prior leader and exactly one close on resume after two deadline bids", async () => {
+    const id = "deadline-resume";
+    await createAndStart(id, { antiSnipeWindowSeconds: 0, extensionSeconds: 0 });
+    const stub = exports.Auction.getByName(id);
+    const accepted = await stub.placeBid("alice", "prior-bid", 1_000);
+    assert.equal(accepted.ok, true);
+    const deadline = accepted.auction.endsAt;
+    assert.ok(deadline);
+
+    await runInDurableObject(stub, async (instance) => {
+      const clock = vi.spyOn(Date, "now").mockReturnValue(deadline);
+
+      try {
+        const results = await Promise.all([
+          instance.placeBid("bob", "bob-at-end", 1_200),
+          instance.placeBid("alice", "alice-at-end", 1_300),
+        ]);
+
+        expect(results.map((result) => result.ok)).toEqual([false, false]);
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    const final = await stub.getAuction();
+    assert.equal(final.ok, true);
+    expect(final.auction).toMatchObject({
+      state: "CLOSED",
+      winnerId: "alice",
+      currentPriceCents: 1_000,
+      closedAt: deadline,
+      version: 4,
+    });
+
+    const history = await stub.getHistory(0, 100);
+    assert.equal(history.ok, true);
+    expect(history.events.map((event) => event.type)).toEqual([
+      "auction.created",
+      "auction.started",
+      "bid.accepted",
+      "auction.closed",
+    ]);
+    expect(history.events.at(-1)?.payload).toEqual({ winnerId: "alice", amountCents: 1_000 });
+
+    const resume = await stub.getRealtimeBootstrap(3);
+    assert.equal(resume.ok, true);
+    expect(resume.message.auction).toEqual(final.auction);
+    expect(resume.message.events).toEqual(history.events.slice(3));
   });
 
   it("closes exactly once when the alarm runs and rejects late bids", async () => {

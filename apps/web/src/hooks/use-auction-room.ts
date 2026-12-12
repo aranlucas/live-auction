@@ -63,7 +63,9 @@ export function useAuctionRoom(config: TestRoomConfig) {
   });
 
   const historyQuery = useQuery({
-    queryKey: historyKey,
+    // A reconnect can change state while the first history read is still in flight.
+    // Keep the final ledger separate from reads started while bidding was live.
+    queryKey: [...historyKey, auctionQuery.data?.ok && auctionQuery.data.auction.state],
     queryFn: ({ signal }) => readHistory(config, readToken, signal),
     enabled: Boolean(readToken && config.auctionId && auctionQuery.data?.ok),
     refetchInterval: 15_000,
@@ -109,7 +111,9 @@ export function useAuctionRoom(config: TestRoomConfig) {
         queryKey,
         readResultSchema.parse({ ok: true, auction: parsed.data.auction }),
       );
-      queryClient.invalidateQueries({ queryKey: historyKey }).catch(globalThis.reportError);
+      queryClient
+        .invalidateQueries({ queryKey: [...historyKey, parsed.data.auction.state] })
+        .catch(globalThis.reportError);
     },
     protocols: readToken
       ? [AUCTION_SUBPROTOCOL, `${AUTH_SUBPROTOCOL_PREFIX}${readToken}`]
