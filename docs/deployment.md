@@ -8,25 +8,14 @@ the Durable Object bindings, rate limiters, runtime settings, and deployment env
 
 ## Configure authentication and origins
 
-1. On [Account operator](https://auth.aranlucas.workers.dev/account/operator), use **Create client** for **Gavel Live**, a confidential web client with authorization code, PKCE S256, client_secret_basic and scopes `openid profile email`. Register exactly `https://gavel-live-web.aranlucas.workers.dev/api/auth/callback/sidequest`. Logout ends only the local session. Leave post-logout URLs empty. Staging uses only the isolated demo. Local tests mock discovery and need no client.
-2. Create D1 database `gavel-live-web-auth` for the web Worker's `DB` binding and apply [0001_better_auth.sql](../apps/web/migrations/0001_better_auth.sql) once there. Set Worker secrets `BETTER_AUTH_CLIENT_ID`, `BETTER_AUTH_CLIENT_SECRET` and a fresh random `BETTER_AUTH_SECRET` (at least 32 characters) on `gavel-live-web`. The committed `BETTER_AUTH_URL` is `https://gavel-live-web.aranlucas.workers.dev` and `AUCTION_API_URL` is `https://cloudflare-live-auction.aranlucas.workers.dev`.
+1. On [Account operator](https://auth.aranlucas.workers.dev/account/operator), use **Create client** for **Gavel Live**, a confidential web client with only the authorization_code grant, PKCE S256, HTTP Basic (client_secret_basic) and scopes `openid profile email`. Register exactly `https://gavel-live-web.aranlucas.workers.dev/api/auth/callback/sidequest`. Logout ends only the local session. Leave post-logout URLs empty. Staging uses only the isolated demo. Local tests mock discovery and need no client.
+2. Create D1 database `gavel-live-web-auth` for the web Worker's `DB` binding and production API Worker's `AUTH_DB` binding and apply [0001_better_auth.sql](../apps/web/migrations/0001_better_auth.sql) once there. Set Worker secrets `BETTER_AUTH_CLIENT_ID`, `BETTER_AUTH_CLIENT_SECRET` and a fresh random `BETTER_AUTH_SECRET` (at least 32 characters) on `gavel-live-web`. The committed `BETTER_AUTH_URL` is `https://gavel-live-web.aranlucas.workers.dev` and `AUCTION_API_URL` is `https://cloudflare-live-auction.aranlucas.workers.dev`.
 3. Production is invite-only. There is no public signup. Every bidder, seller and viewer needs an existing shared account. For each new participant, in sidequest-labs/auth set `D1_ACCOUNT_ID`, `D1_DATABASE_ID` and `D1_API_TOKEN` for Auth's remote D1, then run `pnpm run create-user person@example.test "Display Name"` without --admin. Store the generated password in a password manager and share it securely with that participant.
 4. Use the shared user IDs (OIDC `sub`) from Auth. Set comma-separated Worker secrets `AUCTION_SELLER_SUBS`, `AUCTION_BIDDER_SUBS` and `AUCTION_VIEWER_SUBS` on `cloudflare-live-auction`. Use a space for an empty list. All listed participants may watch. The API config pins `ACCOUNT_TOKEN_ISSUER` to the web origin, `ACCOUNT_TOKEN_AUDIENCE` to the API origin and `ACCOUNT_TOKEN_JWKS_URL` to the web origin plus `/api/auth/jwks`. No Auth resource registration or identity mapping is needed. Production had no trusted signing key and returned 503. Staging auction IDs and actors remain unchanged.
 
-The staging environment enables `DEMO_MODE`; production disables it. Staging demo routes sign
-15-minute, auction-scoped tokens with the `DEMO_AUTH_PRIVATE_JWK` Worker secret. Set that secret
-for staging with the Cloudflare CLI:
+The API uses the same D1 database to check the session ID and linked Sidequest subject before authorizing each request. Fanout checks access before each delivery and heartbeat. Idle sockets are checked every 15 seconds or at token expiry, whichever comes first. Logout deletes the local session. The shared login remains active.
 
-```sh
-pnpm exec cf workers secrets bulk --worker cloudflare-live-auction-staging \
-  --file <(node -e 'process.stdout.write(JSON.stringify({ DEMO_AUTH_PRIVATE_JWK: { type: "secret_text", text: require("fs").readFileSync(".auction-auth-private.jwk", "utf8") } }))')
-```
-
-This reads the private JWK from `.auction-auth-private.jwk` without putting it in a command
-argument. Its `kid` and key pair must match a public key in `STAGING_DEMO_JWKS`. Generate a pair
-with `pnpm auth:keygen`; the command prints the public `publicJwksValue` and writes the private key
-to an ignored file. If rotating the demo key, deploy the matching public JWKS and private secret
-together. Production does not need this secret while demo mode stays disabled.
+Staging needs a new, separate RS256 demo key pair. In a clean directory or with fresh output paths, run `pnpm auth:keygen` from the repo root. Set the contents of `.auction-auth-private.jwk` as `DEMO_AUTH_PRIVATE_JWK` and `.auction-auth-public.jwks.json` as `DEMO_TOKEN_JWKS` on `cloudflare-live-auction-staging`. Apply both with the staging release. Existing demo tokens stop working and visitors must start a new demo. Retire the previous staging key after rollout. Keep demo issuance disabled in production.
 
 Add each deployed web-client origin to `WEB_ORIGINS`, including any custom domains. Origins must
 match exactly, including scheme and port. The API only applies CORS to `/v1/*` routes.

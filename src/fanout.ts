@@ -1,6 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
+import { activeSessions } from "./auth";
 import { z } from "zod";
 import {
+  actorSchema,
   auctionIdSchema,
   realtimeEventMessageSchema,
   realtimeQuerySchema,
@@ -12,7 +14,9 @@ const MAX_CONNECTIONS_PER_SHARD = 2_000;
 
 const RETAINED_EVENTS = 500;
 
-const attachmentSchema = z.strictObject({
+export const attachmentSchema = z.strictObject({
+  actor: actorSchema,
+  auctionId: auctionIdSchema,
   ready: z.boolean(),
   cursor: z.int().nonnegative(),
 });
@@ -34,7 +38,7 @@ export class AuctionFanout extends DurableObject<Env> {
     `);
   }
 
-  publish(value: RealtimeEventMessage): void {
+  async publish(value: RealtimeEventMessage): Promise<void> {
     const message = realtimeEventMessageSchema.parse(value);
     this.ctx.storage.sql.exec(
       "INSERT OR IGNORE INTO messages (sequence, message_json, created_at) VALUES (?, ?, ?)",
@@ -47,25 +51,87 @@ export class AuctionFanout extends DurableObject<Env> {
       message.event.sequence - RETAINED_EVENTS,
     );
 
-    const payload = JSON.stringify(message);
+    await this.checkSockets(message.event.sequence);
+  }
+
+  async alarm(): Promise<void> {
+    await this.checkSockets(0);
+    await this.scheduleCheck();
+  }
+
+  private async scheduleCheck(): Promise<void> {
+    let next = Infinity;
 
     for (const socket of this.ctx.getWebSockets()) {
-      const attachment = attachmentSchema.safeParse(socket.deserializeAttachment());
+      const parsed = attachmentSchema.safeParse(socket.deserializeAttachment());
 
-      if (!attachment.success || !attachment.data.ready) {
+      if (parsed.success && socket.readyState === WebSocket.OPEN) {
+        next = Math.min(next, parsed.data.actor.expiresAt, Date.now() + 15000);
+      }
+    }
+
+    if (Number.isFinite(next) && next < ((await this.ctx.storage.getAlarm()) ?? Infinity)) {
+      await this.ctx.storage.setAlarm(next);
+    }
+  }
+
+  private async checkSockets(through: number, only?: WebSocket): Promise<void> {
+    const sockets = only ? [only] : this.ctx.getWebSockets();
+
+    const entries = sockets.flatMap((socket) => {
+      const parsed = attachmentSchema.safeParse(socket.deserializeAttachment());
+
+      if (!parsed.success) {
+        socket.close(1008, "Sign in again");
+
+        return [];
+      }
+
+      return [{ socket, actor: parsed.data.actor }];
+    });
+
+    const sessions = await activeSessions(
+      entries.map((entry) => entry.actor),
+      this.env,
+    ).catch(() => new Set<string>());
+
+    const replay = new Map<number, RealtimeEventMessage[]>();
+
+    for (const { socket, actor } of entries) {
+      if (socket.readyState !== WebSocket.OPEN) {
         continue;
       }
 
-      if (message.event.sequence <= attachment.data.cursor) {
+      const attachment = attachmentSchema.parse(socket.deserializeAttachment());
+
+      const authorized = actor.sid
+        ? sessions.has(actor.sid)
+        : this.env.DEMO_MODE === "enabled" && actor.auctionId === attachment.auctionId;
+
+      if (!authorized || actor.expiresAt <= Date.now()) {
+        socket.close(1008, "Access expired or revoked");
+        continue;
+      }
+
+      if (through <= attachment.cursor || !attachment.ready) {
         continue;
       }
 
       try {
-        socket.send(payload);
-        socket.serializeAttachment({
-          ready: true,
-          cursor: message.event.sequence,
-        });
+        const messages = replay.get(attachment.cursor) ?? this.readMessagesAfter(attachment.cursor);
+
+        replay.set(attachment.cursor, messages);
+
+        for (const message of messages) {
+          if (message.event.sequence > through) {
+            break;
+          }
+
+          socket.send(JSON.stringify(message));
+          attachment.cursor = message.event.sequence;
+        }
+
+        socket.serializeAttachment(attachment);
       } catch {
         socket.close(1011, "Realtime delivery failed");
       }
@@ -97,11 +163,15 @@ export class AuctionFanout extends DurableObject<Env> {
       Object.fromEntries(new URL(request.url).searchParams),
     );
 
+    const actor = actorSchema.parse(
+      JSON.parse(decodeURIComponent(request.headers.get("X-Auction-Actor") ?? "")),
+    );
+
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ ready: false, cursor: afterSequence ?? 0 });
+    server.serializeAttachment({ actor, auctionId, ready: false, cursor: afterSequence ?? 0 });
 
     const bootstrap =
       await this.ctx.exports.Auction.getByName(auctionId).getRealtimeBootstrap(afterSequence);
@@ -112,6 +182,12 @@ export class AuctionFanout extends DurableObject<Env> {
       return Response.json(bootstrap, { status: bootstrap.error.status });
     }
 
+    await this.checkSockets(0, server);
+
+    if (server.readyState !== WebSocket.OPEN) {
+      return new Response("Access expired", { status: 401 });
+    }
+
     server.send(JSON.stringify(bootstrap.message));
     let cursor = bootstrap.message.cursor;
 
@@ -120,7 +196,8 @@ export class AuctionFanout extends DurableObject<Env> {
       cursor = message.event.sequence;
     }
 
-    server.serializeAttachment({ ready: true, cursor });
+    server.serializeAttachment({ actor, auctionId, ready: true, cursor });
+    await this.scheduleCheck();
 
     return new Response(null, {
       status: 101,
@@ -129,8 +206,10 @@ export class AuctionFanout extends DurableObject<Env> {
     });
   }
 
-  webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): void {
-    if (message === HEARTBEAT_PING) {
+  async webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    await this.checkSockets(0, socket);
+
+    if (socket.readyState === WebSocket.OPEN && message === HEARTBEAT_PING) {
       socket.send(HEARTBEAT_PONG);
     }
   }

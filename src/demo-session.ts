@@ -12,7 +12,7 @@ const privateJwkSchema = z
   .object({
     kty: z.string(),
     kid: z.string().min(1),
-    alg: z.literal("ES256"),
+    alg: z.literal("RS256"),
     d: z.string().min(1),
   })
   .passthrough();
@@ -93,14 +93,14 @@ async function issueToken(
 
   try {
     if (!cachedSigningKey || cachedPrivateJwk !== privateJwk) {
-      cachedSigningKey = await importJWK(jwk, "ES256");
+      cachedSigningKey = await importJWK(jwk, "RS256");
       cachedPrivateJwk = privateJwk;
     }
 
     const signingKey = cachedSigningKey;
 
     return await new SignJWT({ role, auctionId })
-      .setProtectedHeader({ alg: "ES256", kid: jwk.kid })
+      .setProtectedHeader({ alg: "RS256", kid: jwk.kid })
       .setSubject(subject)
       .setIssuer(env.DEMO_TOKEN_ISSUER)
       .setAudience(env.DEMO_TOKEN_AUDIENCE)

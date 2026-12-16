@@ -1,5 +1,6 @@
-import { exports } from "cloudflare:workers";
-import { evictDurableObject, runDurableObjectAlarm } from "cloudflare:test";
+import { attachmentSchema } from "@/fanout";
+import { env, exports } from "cloudflare:workers";
+import { runInDurableObject, evictDurableObject, runDurableObjectAlarm } from "cloudflare:test";
 import assert from "node:assert/strict";
 import { describe, expect, it } from "vitest";
 import {
@@ -8,6 +9,7 @@ import {
   readResultSchema,
   realtimeMessageSchema,
 } from "@/model";
+import { fanoutShard } from "@/realtime-topology";
 import { actorHeaders, websocketProtocols } from "@test/helpers/auth";
 
 const sellerHeaders = async (): Promise<Record<string, string>> => ({
@@ -328,3 +330,62 @@ describe("Durable Object integration behavior", () => {
     );
   });
 });
+
+it.each(["expiry", "revocation", "removal", "revoked-before-publish"])(
+  "closes a hibernating socket on %s",
+  async (reason) => {
+    const id = "socket-" + reason;
+
+    await createAndStart(id);
+
+    const response = await request(`/v1/auctions/${id}/events`, {
+      headers: {
+        Upgrade: "websocket",
+        "Sec-WebSocket-Protocol": await websocketProtocols("socket-viewer", "viewer"),
+      },
+    });
+
+    const socket = response.webSocket;
+
+    assert.ok(socket);
+    const initial = nextSocketMessage(socket);
+    socket.accept();
+    await initial;
+    const shard = exports.AuctionFanout.getByName(`${id}:${fanoutShard("socket-viewer")}`);
+    await evictDurableObject(shard);
+    expect(await runDurableObjectAlarm(shard)).toBe(true);
+    expect(socket.readyState).toBe(WebSocket.OPEN);
+
+    const closed = new Promise<number>((resolve) => {
+      socket.addEventListener("close", (event) => resolve(event.code));
+      socket.addEventListener("message", () => resolve(0));
+    });
+
+    if (reason === "revocation" || reason === "revoked-before-publish") {
+      assert.ok(env.AUTH_DB);
+      await env.AUTH_DB.prepare("DELETE FROM session WHERE id=?").bind("sid-socket-viewer").run();
+    } else {
+      await runInDurableObject(shard, (instance, state) => {
+        const server = state.getWebSockets()[0];
+        const attachment = attachmentSchema.parse(server.deserializeAttachment());
+
+        if (reason === "expiry") {
+          server.serializeAttachment({
+            ...attachment,
+            actor: { ...attachment.actor, expiresAt: Date.now() - 1 },
+          });
+        } else {
+          Object.assign(instance, { env: { ...env, AUCTION_VIEWER_SUBS: "integration-viewer" } });
+        }
+      });
+    }
+
+    if (reason === "revoked-before-publish") {
+      await placeBid(id, "socket-bidder", 1000, "post-logout");
+    } else {
+      await runDurableObjectAlarm(shard);
+    }
+
+    expect(await closed).toBe(1008);
+  },
+);

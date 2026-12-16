@@ -114,7 +114,12 @@ const requiredScopes = ["openid", "profile", "email"];
 const identity = z.object({
   iss: z.literal(DEFAULT_AUTH_SERVER_URL + "/api/auth"),
   sub: z.string().min(1).max(200),
-  email: z.email(),
+});
+
+const userInfo = z.object({
+  sub: z.string().min(1),
+  picture: z.url().nullish(),
+  email: z.email().nullish(),
   email_verified: z.boolean().optional(),
   name: z.string().nullish(),
 });
@@ -157,34 +162,54 @@ export function createAuth(config: AuthConfig, database: AuthEnvironment["DB"]) 
             clientId: config.clientId,
             clientSecret: config.clientSecret,
             // Clients made with Create client on the operator page default to client_secret_basic.
-            tokenEndpointAuth: { method: "client_secret_basic" },
+            authentication: "basic",
             discoveryUrl: discoveryUrl(DEFAULT_AUTH_SERVER_URL),
             // Better Auth verifies the signature, audience and nonce against discovery first.
             // Independently constrain the verified identity to our issuer and signing algorithm.
-            getUserInfo: ({ idToken, scopes }) => {
+            getUserInfo: async ({ accessToken, idToken, scopes }) => {
               if (
                 !idToken ||
+                !accessToken ||
                 !requiredScopes.every((scope) => scopes?.includes(scope)) ||
                 decodeProtectedHeader(idToken).alg !== "RS256"
               ) {
-                return Promise.resolve(null);
+                return null;
               }
 
               const claims = identity.safeParse(decodeJwt(idToken));
 
               if (!claims.success) {
-                return Promise.resolve(null);
+                return null;
               }
 
-              const { sub, email, email_verified, name } = claims.data;
+              const { sub } = claims.data;
 
-              return Promise.resolve({
+              const response = await fetch(DEFAULT_AUTH_SERVER_URL + "/api/auth/oauth2/userinfo", {
+                headers: { Authorization: "Bearer " + accessToken },
+                redirect: "error",
+                signal: AbortSignal.timeout(10000),
+              });
+
+              if (!response.ok) {
+                return null;
+              }
+
+              const profile = userInfo.safeParse(await response.json());
+
+              if (!profile.success || profile.data.sub !== sub) {
+                return null;
+              }
+
+              const { email, email_verified, name, picture } = profile.data;
+
+              return {
                 id: sub,
                 sub,
-                email,
-                emailVerified: email_verified === true,
+                email: email ?? sub + "@users.sidequest.invalid",
+                emailVerified: Boolean(email) && email_verified === true,
                 name: name ?? sub,
-              });
+                image: picture ?? undefined,
+              };
             },
             accountSubject: ({ profile }) => String(profile.sub),
             scopes: requiredScopes,
@@ -196,7 +221,7 @@ export function createAuth(config: AuthConfig, database: AuthEnvironment["DB"]) 
       }),
       jwt({
         jwks: {
-          keyPairConfig: { alg: "ES256" },
+          keyPairConfig: { alg: "RS256" },
           rotationInterval: 60 * 60 * 24 * 30,
           gracePeriod: 60 * 60 * 24 * 7,
         },
@@ -206,7 +231,7 @@ export function createAuth(config: AuthConfig, database: AuthEnvironment["DB"]) 
           // A duration string: a number here would be an absolute exp timestamp.
           expirationTime: "15m",
           // Authorization uses only `sub`, so the token carries no email, name or roles.
-          definePayload: () => ({}),
+          definePayload: ({ session }) => ({ sid: session.id }),
           getSubject: async ({ user }): Promise<string> =>
             sharedAuthSubject((await auth.$context).internalAdapter.findAccounts(user.id)),
         },

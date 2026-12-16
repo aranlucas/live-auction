@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { ACTIVE_SESSION_SQL } from "../../../src/auth";
 import { z } from "zod";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
@@ -16,6 +17,8 @@ afterEach(() => {
 // Only a verified ID token from our issuer may establish the session used to sign API requests.
 it.each([
   "valid",
+  "no-email",
+  "mismatch",
   "issuer",
   "RS384",
   "ES256",
@@ -26,6 +29,8 @@ it.each([
   "missing",
   "scope",
 ])("OIDC callback: %s", async (scenario) => {
+  const allowed = ["valid", "no-email"].includes(scenario);
+
   const DB = new DatabaseSync(":memory:");
   DB.exec(readFileSync(new URL("../migrations/0001_better_auth.sql", import.meta.url), "utf8"));
 
@@ -44,12 +49,14 @@ it.each([
   const jwks = { keys: [{ ...(await exportJWK(keys.publicKey)), alg, kid: "test" }] };
   let token = "";
   let profileCalls = 0;
-  vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+
     const url = input instanceof Request ? input.url : String(input);
 
     if (url === issuer + "/.well-known/openid-configuration") {
       return Response.json({
-        userinfo_endpoint: issuer + "/userinfo",
+        userinfo_endpoint: issuer + "/oauth2/userinfo",
         issuer: iss,
         authorization_endpoint: issuer + "/authorize",
         token_endpoint: issuer + "/token",
@@ -58,22 +65,35 @@ it.each([
       });
     }
 
-    if (url === issuer + "/userinfo") {
+    if (url === issuer + "/oauth2/userinfo") {
       profileCalls++;
 
+      if (request.headers.get("Authorization") !== "Bearer test") {
+        return new Response(null, { status: 401 });
+      }
+
       return Response.json({
-        sub: "shared-id",
+        sub: scenario === "mismatch" ? "other" : "shared-id",
         name: "Test",
-        email: "one@example.test",
+        email: scenario === "no-email" ? undefined : "one@example.test",
         email_verified: true,
       });
     }
 
     if (url === issuer + "/jwks") {
-      return Promise.resolve(Response.json(jwks));
+      return Response.json(jwks);
     }
 
     if (url === issuer + "/token") {
+      const body = new URLSearchParams(await request.text());
+
+      if (
+        request.headers.get("Authorization") !== "Basic " + btoa("client:secret") ||
+        body.has("client_secret")
+      ) {
+        return Response.json({ error: "invalid_client" }, { status: 401 });
+      }
+
       return Response.json({
         access_token: "test",
         scope: scenario === "scope" ? "openid profile" : "openid profile email",
@@ -118,9 +138,6 @@ it.each([
   expect(params.get("code_challenge_method")).toBe("S256");
   expect(params.get("nonce")).toBeTruthy();
   token = await new SignJWT({
-    email: "one@example.test",
-    email_verified: true,
-    name: "Test",
     nonce: scenario === "nonce" ? "bad" : params.get("nonce"),
   })
     .setProtectedHeader({ alg, kid: "test" })
@@ -134,11 +151,11 @@ it.each([
     "callback/sidequest?" +
       new URLSearchParams({ state: params.get("state") ?? "", code: "code" }).toString(),
   );
-  expect(profileCalls).toBe(0);
+  expect(profileCalls).toBe(allowed || scenario === "mismatch" ? 1 : 0);
   const response = await call("token");
-  expect(response.status).toBe(scenario === "valid" ? 200 : 401);
+  expect(response.status).toBe(allowed ? 200 : 401);
 
-  if (scenario !== "valid") {
+  if (!allowed) {
     DB.close();
 
     return;
@@ -151,8 +168,22 @@ it.each([
       { issuer: origin, audience: env.AUCTION_API_URL },
     );
 
+    expect(result.protectedHeader.alg).toBe("RS256");
+    expect(result.payload.sid).toBeTruthy();
     expect(result.payload.sub).toBe("shared-id");
+    expect(DB.prepare("SELECT email FROM user").get()?.email).toBe(
+      scenario === "no-email" ? "shared-id@users.sidequest.invalid" : "one@example.test",
+    );
+
+    const active = () =>
+      DB.prepare(ACTIVE_SESSION_SQL).all(
+        JSON.stringify([[result.payload.sid, result.payload.sub]]),
+        Date.now(),
+      );
+
+    expect(active()).toHaveLength(1);
     await call("sign-out", {});
+    expect(active()).toHaveLength(0);
     expect((await call("token")).status).toBe(401);
   }
 

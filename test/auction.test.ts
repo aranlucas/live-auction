@@ -1,3 +1,5 @@
+import { generateKeyPair, exportJWK, SignJWT } from "jose";
+import { authenticate } from "@/auth";
 import assert from "node:assert/strict";
 import { env, exports } from "cloudflare:workers";
 import { listDurableObjectIds, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
@@ -787,4 +789,52 @@ it("rejects expired account credentials even for a listed seller", async () => {
   });
 
   expect(response.status).toBe(401);
+});
+
+it("rejects the same seller and bidder token after sign-out deletes its session", async () => {
+  assert.ok(env.AUTH_DB);
+  const headers = await sellerHeaders();
+
+  await createAndStart("logout");
+  expect((await request("/v1/auctions/logout", { headers })).status).toBe(200);
+  await env.AUTH_DB.prepare("DELETE FROM session WHERE id=?").bind("sid-seller-1").run();
+  expect((await request("/v1/auctions/logout", { headers })).status).toBe(401);
+});
+
+it("rejects ES256 even if the matching public key is advertised", async () => {
+  const key = await generateKeyPair("ES256");
+
+  const token = await new SignJWT({ sid: "sid-seller-1" })
+    .setSubject("seller-1")
+    .setProtectedHeader({ alg: "ES256" })
+    .setIssuer("https://auction.test")
+    .setAudience("live-auction-test")
+    .setIssuedAt()
+    .setExpirationTime("5m")
+    .sign(key.privateKey);
+
+  const req = new Request("https://auction.test", {
+    headers: { Authorization: "Bearer " + token },
+  });
+
+  await expect(
+    authenticate(req, {
+      ...env,
+      ACCOUNT_TOKEN_JWKS: JSON.stringify({ keys: [await exportJWK(key.publicKey)] }),
+    }),
+  ).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
+});
+
+it.each(["expired", "relinked"])("denies a still-valid JWT for a %s session", async (reason) => {
+  assert.ok(env.AUTH_DB);
+
+  const headers = await sellerHeaders();
+
+  const change =
+    reason === "expired"
+      ? "UPDATE session SET expiresAt=1 WHERE id=?"
+      : "UPDATE session SET userId='bidder-1' WHERE id=?";
+
+  await env.AUTH_DB.prepare(change).bind("sid-seller-1").run();
+  expect((await request("/v1/auctions/session-check", { headers })).status).toBe(401);
 });

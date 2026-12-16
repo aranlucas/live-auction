@@ -474,6 +474,7 @@ app.get(
     headers.delete("Authorization");
     headers.set("Sec-WebSocket-Protocol", AUCTION_SUBPROTOCOL);
     headers.set("X-Auction-Id", auctionId);
+    headers.set("X-Auction-Actor", encodeURIComponent(JSON.stringify(context.get("actor"))));
 
     return exports.AuctionFanout.getByName(`${auctionId}:${shard}`).fetch(
       new Request(context.req.raw, { headers }),

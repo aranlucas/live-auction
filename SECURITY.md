@@ -1,6 +1,6 @@
 # Security policy
 
-Gavel Live verifies shared RS256 ID tokens through Better Auth. Production accepts short-lived ES256 API tokens signed by the web app. The API maps the verified shared subject to participant lists. Only isolated staging demo sessions use signed role claims.
+Gavel Live verifies shared RS256 ID tokens through Better Auth. Production accepts short-lived RS256 API tokens signed by the web app. The API maps the verified shared subject to participant lists. Only isolated staging demo sessions use signed role claims.
 
 ## Credential handling
 

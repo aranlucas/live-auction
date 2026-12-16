@@ -41,7 +41,7 @@ it("publishes only the public demo key", () => {
 
   const jwks = z
     .object({
-      keys: z.tuple([z.object({ kid: z.string(), alg: z.literal("ES256") }).catchall(z.string())]),
+      keys: z.tuple([z.object({ kid: z.string(), alg: z.literal("RS256") }).catchall(z.string())]),
     })
     .parse(JSON.parse(readFileSync(publicPath, "utf8")));
 

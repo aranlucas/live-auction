@@ -21,6 +21,9 @@ import { AUTH_SUBPROTOCOL_PREFIX, parseWebSocketProtocols } from "./realtime-pro
  * auction scope, and are trusted only while DEMO_MODE is enabled.
  */
 export interface AuthEnvironment {
+  readonly AUTH_DB?: D1Database;
+  readonly E2E_SESSIONS?: string;
+  readonly ENVIRONMENT?: string;
   readonly ACCOUNT_TOKEN_ISSUER?: string;
   readonly ACCOUNT_TOKEN_AUDIENCE?: string;
   readonly ACCOUNT_TOKEN_JWKS_URL?: string;
@@ -82,6 +85,13 @@ export async function authenticate(request: Request, env: AuthEnvironment): Prom
     );
   }
 
+  if (
+    env.E2E_SESSIONS === "synthetic" &&
+    !["localhost", "127.0.0.1", "[::1]"].includes(new URL(request.url).hostname)
+  ) {
+    throw invalidToken();
+  }
+
   const demo = demoTrust(env);
   const account = accountTrust(env, demo);
 
@@ -96,11 +106,18 @@ export async function authenticate(request: Request, env: AuthEnvironment): Prom
 
   if (account && issuer === account.issuer) {
     const payload = await verify(token, account, {
-      requiredClaims: ["sub", "exp", "iat"],
+      requiredClaims: ["sub", "exp", "iat", "sid"],
       maxTokenAge: ACCOUNT_TOKEN_MAX_AGE,
     });
 
-    return accountActor(payload, env);
+    const actor = accountActor(payload, env);
+    const active = await activeSessions([actor], env);
+
+    if (!actor.sid || !active.has(actor.sid)) {
+      throw invalidToken();
+    }
+
+    return actor;
   }
 
   if (demo && issuer === demo.issuer) {
@@ -113,6 +130,7 @@ export async function authenticate(request: Request, env: AuthEnvironment): Prom
 
     return actorSchema.parse({
       id: claims.data.sub,
+      expiresAt: Number(payload.exp) * 1000,
       roles: [claims.data.role],
       auctionId: claims.data.auctionId,
     });
@@ -137,7 +155,71 @@ function accountActor(payload: JWTPayload, env: AuthEnvironment): Actor {
     );
   }
 
-  return actorSchema.parse({ id: subject.data, roles });
+  const sid = z.string().min(1).safeParse(payload.sid);
+
+  if (!sid.success) {
+    throw invalidToken();
+  }
+
+  return actorSchema.parse({
+    id: subject.data,
+    roles,
+    sid: sid.data,
+    expiresAt: Number(payload.exp) * 1000,
+  });
+}
+
+export const ACTIVE_SESSION_SQL = `
+ SELECT s.id FROM json_each(?) AS pair
+ JOIN session s ON s.id=json_extract(pair.value,'$[0]')
+ JOIN account a ON a.userId=s.userId AND a.providerId='sidequest'
+ WHERE a.accountId=json_extract(pair.value,'$[1]')
+ AND CASE WHEN typeof(s.expiresAt)='text' THEN unixepoch(s.expiresAt)*1000 ELSE s.expiresAt END > ?
+ `;
+
+// Query the primary on every authorization. A subject can have multiple sessions, so
+// match both the session ID and its linked Sidequest subject in the same query.
+export async function activeSessions(
+  actors: readonly Actor[],
+  env: AuthEnvironment,
+): Promise<Set<string>> {
+  const active = new Set<string>();
+
+  const participants = actors.some((actor) => actor.sid)
+    ? participantRoles(env)
+    : new Map<string, ActorRole[]>();
+
+  const accounts = actors.filter((actor) => actor.sid && participants.has(actor.id));
+
+  if (!accounts.length) {
+    return active;
+  }
+
+  if (
+    env.ENVIRONMENT === "test" &&
+    env.E2E_SESSIONS === "synthetic" &&
+    env.ACCOUNT_TOKEN_ISSUER === "https://auction.test"
+  ) {
+    return new Set(
+      accounts.flatMap((actor) => (actor.sid === "sid-" + actor.id ? [actor.sid] : [])),
+    );
+  }
+
+  if (!env.AUTH_DB) {
+    throw new AuthenticationError("AUTH_CONFIGURATION_ERROR", "Missing AUTH_DB binding");
+  }
+
+  const pairs = accounts.map((actor) => [actor.sid, actor.id]);
+
+  const rows = await env.AUTH_DB.prepare(ACTIVE_SESSION_SQL)
+    .bind(JSON.stringify(pairs), Date.now())
+    .all<SessionRow>();
+
+  return new Set(rows.results.map((row) => row.id));
+}
+
+interface SessionRow {
+  id: string;
 }
 
 /** Maps each allowed shared-auth `sub` to its roles. A person may appear in several lists. */
@@ -243,7 +325,7 @@ async function verify(
     const { payload } = await jwtVerify(token, trust.verifier, {
       issuer: trust.issuer,
       audience: trust.audience,
-      algorithms: ["ES256"],
+      algorithms: ["RS256"],
       ...options,
     });
 

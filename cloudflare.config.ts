@@ -11,12 +11,7 @@ const PRODUCTION_API_ORIGIN = "https://cloudflare-live-auction.aranlucas.workers
 
 // Public key for the e2e mode's synthetic account tokens (test/helpers/auth.ts holds the private half).
 const E2E_ACCOUNT_JWKS =
-  '{"keys":[{"kty":"EC","x":"IYqpUjFfCd9FMDnpzRlIx0tTSRpbI7m7-q-hdmbpOc8","y":"uP6hmtNlUIjz8wCDxZe0-T4gDJn7Oh7cZa_kYgKMlYU","crv":"P-256","kid":"test-key","alg":"ES256"}]}';
-
-// Staging's DEMO_AUTH_PRIVATE_JWK Worker secret signs public demo sessions with this key. Only
-// staging trusts it, so a token minted for an anonymous visitor cannot authenticate in production.
-const STAGING_DEMO_JWKS =
-  '{"keys":[{"kty":"EC","x":"YPrGDt7Vu1jwOGcQFdVDfbgQjiBe_Ds_8d_nKhVGeX8","y":"TpHR0QvFesA5VUnYeLLk2r_sPCJwMoVg3VPxR4I1gb4","crv":"P-256","alg":"ES256","use":"sig","kid":"6332bef5-8e80-4ef0-8022-8ed9ebd78377"}]}';
+  '{"keys":[{"kty":"RSA","n":"r1MQuBi1keNi9nBcwKtW8HOwK-CQtEDATw3bVj2JV42xBISgPvIUjIFQHfgBleW6YlauWEeBpReMxcw-ni0aCX2hGQHkyxCtHXM_hZn31jCBqfKj2-E29AK6ab1BpXqHkbs2uO8E0LdQdFCKVoDFSpCMrs_L7K0INi1ZeZbHzMibLlbQUv9jImAe_sXJ84BNMi66PrfeLe-yKMv5JuKJ5Z6t8Uv1ZzedMuPzyJ3jslezRrRiu8nJIBFs-i-ZDoTMgsqRH1Y0F9em0PJnANchuzh6iYT-IaxAfMtnCFNJHg0fBJmT5NCISlUoStnGqfkP3vJcG02hIkT6Cl1TjrvtlQ","e":"AQAB","kid":"test-key","alg":"RS256"}]}';
 
 export default defineConfig((ctx) => {
   const staging = ctx.mode === "staging";
@@ -55,7 +50,8 @@ export default defineConfig((ctx) => {
         // Staging's anonymous demo is the only place demo tokens are minted or trusted.
         DEMO_TOKEN_ISSUER: bindings.text(staging ? "https://cloudflare-live-auction.example" : ""),
         DEMO_TOKEN_AUDIENCE: bindings.text(staging ? "cloudflare-live-auction-staging" : ""),
-        DEMO_TOKEN_JWKS: bindings.text(staging ? STAGING_DEMO_JWKS : ""),
+        DEMO_TOKEN_JWKS: staging ? bindings.secret() : bindings.text(""),
+        E2E_SESSIONS: bindings.text(e2e ? "synthetic" : ""),
         // Account tokens. Staging trusts none; production trusts only the web app's JWKS.
         ACCOUNT_TOKEN_ISSUER: bindings.text(
           e2e ? "https://auction.test" : staging ? "" : WEB_APP_ORIGIN,
@@ -69,6 +65,7 @@ export default defineConfig((ctx) => {
         // listed can watch; production sets these as Worker secrets.
         ...(production
           ? {
+              AUTH_DB: bindings.d1({ name: "gavel-live-web-auth" }),
               AUCTION_SELLER_SUBS: bindings.secret(),
               AUCTION_BIDDER_SUBS: bindings.secret(),
               AUCTION_VIEWER_SUBS: bindings.secret(),
