@@ -178,9 +178,7 @@ Give each role separate permissions:
 | Bidder | Place an idempotent bid on a live auction                      |
 | Viewer | Read state/history and subscribe to live events                |
 
-A seller token cannot bid, and a bidder token cannot start, close, or cancel an auction. The
-authority also rejects a bid whose subject is the auction's seller, since one identity can hold
-tokens for both roles.
+Seller and bidder permissions are independent. Even a subject with both roles cannot bid on its own auction.
 
 ### 12:00-25:00: Draw the smallest complete architecture
 
@@ -580,8 +578,8 @@ before calling the Durable Object through `ctx.exports`.
   events because the video may lag.
 - Queues and Workflows read a transactional outbox for payment capture, orders, notifications,
   analytics, and retries.
-- An external OIDC provider supplies short-lived JWTs and a remotely rotated JWKS. The application
-  may need to look up roles or membership instead of trusting a general identity-provider claim.
+- The web Worker keeps Better Auth sessions and signing keys in D1. The auction API maps verified shared subjects to roles.
+
 - Logs and traces connect `X-Request-Id`, `CF-Ray`, auction ID, event sequence, and asynchronous
   settlement IDs.
 
@@ -626,10 +624,7 @@ gap.
 
 ### How do you prevent fake bidders or cross-auction demo credentials?
 
-The edge verifies the JWT signature, issuer, audience, expiry, subject, and role. Demo tokens in the
-browser also name one auction, and middleware checks that scope before it looks up the object. A
-production system would also check account status, auction membership, payment eligibility, risk,
-and possibly bid limits. The prototype only uses the role claim for authorization.
+The edge verifies the API token signature, issuer, audience, expiry and subject. Production roles come from subject lists. Staging checks the demo role and auction scope before object lookup.
 
 ### What happens with 100,000 viewers on one lot?
 

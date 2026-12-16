@@ -16,8 +16,7 @@ Hono, and Durable Objects; the browser client uses React and TanStack Start.
 When the hosted demo is online, choose **Launch instant demo**. It creates a temporary staging
 auction and seller, bidder, and viewer credentials. Use **Open another bidder** to join the same
 auction in a separate tab with its own bidder identity. Each tab keeps credentials in
-`sessionStorage`; demo credentials expire after 15 minutes. The web client also supports a custom
-API, auction ID, and test tokens through **Room setup → Advanced setup**.
+`sessionStorage`; demo credentials expire after 15 minutes. Production is invite-only. Ask the operator for a shared account and auction access. Choose **Sign in** and then **Host a lot** to create a room, or follow a seller’s room link to bid or watch. [Operator setup](docs/deployment.md) explains provisioning and role assignments.
 
 ## Run locally
 

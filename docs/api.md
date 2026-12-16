@@ -8,9 +8,7 @@ the behavior clients need to handle.
 ## Authentication and roles
 
 All `/v1/auctions/...` routes require a signed JWT. The API verifies its signature, issuer,
-audience, expiry, and algorithm (`ES256` or `RS256`). The token needs a `sub` claim and a `role`
-claim of `seller`, `bidder`, or `viewer`. An optional `auctionId` claim restricts the token to that
-auction. Configure the trusted issuer and keys on the Worker; see [Deployment](deployment.md).
+audience, expiry and ES256 algorithm. The web app exchanges a verified shared identity for a local Better Auth session and obtains a 15-minute API token at `/api/auth/token`. Account roles come exclusively from [deployment lists](deployment.md) keyed by `sub`. Only staging demo tokens carry a role and mandatory auction scope.
 
 | Role     | Allowed commands                                        |
 | -------- | ------------------------------------------------------- |

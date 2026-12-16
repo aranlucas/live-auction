@@ -238,7 +238,7 @@ export const realtimeBootstrapResultSchema = z.discriminatedUnion("ok", [
 
 export const actorSchema = z.strictObject({
   id: z.string().min(1).max(200),
-  role: actorRoleSchema,
+  roles: z.array(actorRoleSchema).min(1),
   auctionId: auctionIdSchema.optional(),
 });
 

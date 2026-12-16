@@ -12,8 +12,11 @@ const authBindingsSchema = z.object({
   worker: z.object({
     env: z.object({
       DEMO_MODE: textBinding,
-      AUTH_AUDIENCE: textBinding,
-      AUTH_JWKS_JSON: textBinding,
+      ACCOUNT_TOKEN_AUDIENCE: textBinding,
+      ACCOUNT_TOKEN_JWKS: textBinding,
+      ACCOUNT_TOKEN_JWKS_URL: textBinding,
+      DEMO_TOKEN_AUDIENCE: textBinding,
+      DEMO_TOKEN_JWKS: textBinding,
     }),
   }),
 });
@@ -31,13 +34,15 @@ const publicJwksSchema = z.object({
 async function deployedAuth(mode: "production" | "staging") {
   const { config } = await loadAndParseConfig(configPath, { mode, isPreview: false });
   const { env } = authBindingsSchema.parse(config).worker;
-  const jwks = env.AUTH_JWKS_JSON.value;
+  const jwks = mode === "production" ? env.ACCOUNT_TOKEN_JWKS.value : env.DEMO_TOKEN_JWKS.value;
   // An empty JWKS trusts no key; the Worker answers 503 AUTH_CONFIGURATION_ERROR.
   const keys = jwks === "" ? [] : publicJwksSchema.parse(JSON.parse(jwks)).keys;
 
   return {
+    url: env.ACCOUNT_TOKEN_JWKS_URL.value,
     demoMode: env.DEMO_MODE.value,
-    audience: env.AUTH_AUDIENCE.value,
+    audience:
+      mode === "production" ? env.ACCOUNT_TOKEN_AUDIENCE.value : env.DEMO_TOKEN_AUDIENCE.value,
     // RFC 7638 thumbprints, so a reused key cannot hide behind a new kid.
     keys: await Promise.all(keys.map((key) => calculateJwkThumbprint(key))),
   };
@@ -48,6 +53,7 @@ it("keeps staging's public demo-session signing key out of production's JWKS", a
   const production = await deployedAuth("production");
 
   // Staging signs tokens for anonymous visitors with the private half of a key in its JWKS.
+  expect(production.url).toBe("https://gavel-live-web.aranlucas.workers.dev/api/auth/jwks");
   expect(staging.demoMode).toBe("enabled");
   expect(staging.keys).not.toHaveLength(0);
   expect(production.keys.filter((key) => staging.keys.includes(key))).toEqual([]);

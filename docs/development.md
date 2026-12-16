@@ -25,43 +25,11 @@ pnpm --filter gavel-live-web dev
 
 The web app is available at `https://live-auction.localhost`. Both services use Portless; its first
 run may ask to bind port 443 and trust a local certificate. The client defaults to the staging API,
-which is offline. Use **Room setup → Advanced setup** to enter a different API URL and auction
-credentials.
+which is offline. Use **Room setup → Advanced setup** to enter a different API URL and auction ID.
 
 ## Create local test credentials
 
-The local API config uses the default issuer `https://cloudflare-live-auction.example` and audience
-`cloudflare-live-auction`. It trusts no signing key by default, so authenticated routes return
-`503 AUTH_CONFIGURATION_ERROR` until `.dev.vars` sets `AUTH_JWKS_JSON`. To issue local tokens and
-create local demo sessions, generate a keypair and configure the local API to verify the matching
-public key:
-
-```sh
-pnpm auth:keygen
-```
-
-The command writes `.auction-auth-private.jwk` and `.auction-auth-public.jwks.json` in the root and
-prints a `publicJwksValue` containing the public JWKS. Copy that public JWKS into the root `.dev.vars`
-as `AUTH_JWKS_JSON`, and copy the private JWK from `.auction-auth-private.jwk` into the same file as
-`DEMO_AUTH_PRIVATE_JWK`. `.dev.vars` and both key files are ignored by Git. Do not put the private
-JWK in source control or share it.
-
-Issue role-specific tokens with:
-
-```sh
-pnpm --silent auth:token -- --subject seller-1 --role seller
-pnpm --silent auth:token -- --subject bidder-42 --role bidder
-pnpm --silent auth:token -- --subject viewer-7 --role viewer
-```
-
-Tokens expire after 15 minutes by default. For another issuer, audience, or private JWK path, pass
-`--issuer`, `--audience`, or `--private-jwk-path`; the API must be configured with the corresponding
-issuer, audience, and public key.
-
-The default local configuration disables demo issuance. For **Launch instant demo** against the
-local API, also set `DEMO_MODE=enabled` in `.dev.vars` and restart the API. Manual role tokens do
-not require demo mode. In advanced setup, use `https://api.live-auction.localhost`, a unique auction
-ID, and the matching tokens. Create the lot as seller, start it, then bid.
+Run the loopback Worker and browser suite below for synthetic accounts. Only the loopback development UI exposes test token fields. The web auth tests use in-memory SQLite and a local mock provider. Production setup is documented in [Deployment](deployment.md).
 
 ## Checks and generated files
 
@@ -113,9 +81,4 @@ The engine installs its pinned Chromium headless shell on first use and starts t
 The CI matrix also checks four historical UI regressions. Use a fresh checkout per matrix entry
 when running the workflow locally, since each regression job replaces source files.
 
-`pnpm test:production -- <worker-url>` runs a separate integration script against a deployed API.
-It creates auctions with unique IDs and performs real writes, so run it only against an environment
-you administer. It requires a signing key that matches that API's configured public key. Set
-`AUCTION_AUTH_PRIVATE_JWK`, `AUCTION_AUTH_ISSUER`, or `AUCTION_AUTH_AUDIENCE` to override the
-defaults; staging needs `AUCTION_AUTH_AUDIENCE=cloudflare-live-auction-staging`. `--no-report`
-disables its HTML report.
+Despite its historical name, `pnpm test:production -- http://127.0.0.1:8787 --no-report` now exercises the loopback e2e Worker only. It writes synthetic auctions. Omit `--no-report` to generate HTML.

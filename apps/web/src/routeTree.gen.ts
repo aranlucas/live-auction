@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuctionsAuctionIdRouteImport } from './routes/auctions.$auctionId'
+import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as AuctionsAuctionIdJoinRouteImport } from './routes/auctions.$auctionId_.join'
 
 const IndexRoute = IndexRouteImport.update({
@@ -23,6 +24,11 @@ const AuctionsAuctionIdRoute = AuctionsAuctionIdRouteImport.update({
   path: '/auctions/$auctionId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
+  id: '/api/auth/$',
+  path: '/api/auth/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuctionsAuctionIdJoinRoute = AuctionsAuctionIdJoinRouteImport.update({
   id: '/auctions/$auctionId_/join',
   path: '/auctions/$auctionId/join',
@@ -32,30 +38,40 @@ const AuctionsAuctionIdJoinRoute = AuctionsAuctionIdJoinRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auctions/$auctionId': typeof AuctionsAuctionIdRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
   '/auctions/$auctionId/join': typeof AuctionsAuctionIdJoinRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auctions/$auctionId': typeof AuctionsAuctionIdRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
   '/auctions/$auctionId/join': typeof AuctionsAuctionIdJoinRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/auctions/$auctionId': typeof AuctionsAuctionIdRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
   '/auctions/$auctionId_/join': typeof AuctionsAuctionIdJoinRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/auctions/$auctionId' | '/auctions/$auctionId/join'
+  fullPaths:
+    '/' | '/auctions/$auctionId' | '/api/auth/$' | '/auctions/$auctionId/join'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/auctions/$auctionId' | '/auctions/$auctionId/join'
-  id: '__root__' | '/' | '/auctions/$auctionId' | '/auctions/$auctionId_/join'
+  to: '/' | '/auctions/$auctionId' | '/api/auth/$' | '/auctions/$auctionId/join'
+  id:
+    | '__root__'
+    | '/'
+    | '/auctions/$auctionId'
+    | '/api/auth/$'
+    | '/auctions/$auctionId_/join'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuctionsAuctionIdRoute: typeof AuctionsAuctionIdRoute
+  ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   AuctionsAuctionIdJoinRoute: typeof AuctionsAuctionIdJoinRoute
 }
 
@@ -75,6 +91,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuctionsAuctionIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/auth/$': {
+      id: '/api/auth/$'
+      path: '/api/auth/$'
+      fullPath: '/api/auth/$'
+      preLoaderRoute: typeof ApiAuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/auctions/$auctionId_/join': {
       id: '/auctions/$auctionId_/join'
       path: '/auctions/$auctionId/join'
@@ -88,6 +111,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuctionsAuctionIdRoute: AuctionsAuctionIdRoute,
+  ApiAuthSplatRoute: ApiAuthSplatRoute,
   AuctionsAuctionIdJoinRoute: AuctionsAuctionIdJoinRoute,
 }
 export const routeTree = rootRouteImport

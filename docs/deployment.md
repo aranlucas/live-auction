@@ -8,33 +8,10 @@ the Durable Object bindings, rate limiters, runtime settings, and deployment env
 
 ## Configure authentication and origins
 
-Set `AUTH_ISSUER` and `AUTH_AUDIENCE` to the trusted identity provider. The API verifies ES256 and
-RS256 JWTs using `AUTH_JWKS_URL` when non-empty, otherwise `AUTH_JWKS_JSON`. Keep only public keys
-in configuration; private signing keys belong in Worker secrets. See [Security](../SECURITY.md)
-for issuer and credential requirements.
-
-Staging and production trust different keys and audiences, so a token from one environment never
-authenticates against the other:
-
-| Mode         | `AUTH_AUDIENCE`                   | Trusted keys (`AUTH_JWKS_JSON`)                  |
-| ------------ | --------------------------------- | ------------------------------------------------ |
-| `staging`    | `cloudflare-live-auction-staging` | `STAGING_DEMO_JWKS`, the public demo-session key |
-| `production` | `cloudflare-live-auction`         | `PRODUCTION_JWKS`, production-only keys          |
-
-`PRODUCTION_JWKS` in [`cloudflare.config.ts`](../cloudflare.config.ts) is empty until you add the
-production issuer's public JWKS. Until then, production's authenticated routes return
-`503 AUTH_CONFIGURATION_ERROR`. To create a production key pair:
-
-```sh
-pnpm auth:keygen .auction-auth-production-private.jwk .auction-auth-production-public.jwks.json
-```
-
-Paste the printed `publicJwksValue` into `PRODUCTION_JWKS`, and keep the private key with whatever
-issues production tokens, for example
-`pnpm --silent auth:token -- --private-jwk-path .auction-auth-production-private.jwk ...`. Never add
-the staging demo key to production: staging hands tokens signed with it to anonymous visitors.
-`test/tooling/cloudflare-config.test.ts` fails if production trusts any staging key or shares
-staging's audience.
+1. On [Account operator](https://auth.aranlucas.workers.dev/account/operator), use **Create client** for **Gavel Live**, a confidential web client with authorization code, PKCE S256, client_secret_basic and scopes `openid profile email`. Register exactly `https://gavel-live-web.aranlucas.workers.dev/api/auth/callback/sidequest`. Logout ends only the local session. Leave post-logout URLs empty. Staging uses only the isolated demo. Local tests mock discovery and need no client.
+2. Create D1 database `gavel-live-web-auth` for the web Worker's `DB` binding and apply [0001_better_auth.sql](../apps/web/migrations/0001_better_auth.sql) once there. Set Worker secrets `BETTER_AUTH_CLIENT_ID`, `BETTER_AUTH_CLIENT_SECRET` and a fresh random `BETTER_AUTH_SECRET` (at least 32 characters) on `gavel-live-web`. The committed `BETTER_AUTH_URL` is `https://gavel-live-web.aranlucas.workers.dev` and `AUCTION_API_URL` is `https://cloudflare-live-auction.aranlucas.workers.dev`.
+3. Production is invite-only. There is no public signup. Every bidder, seller and viewer needs an existing shared account. For each new participant, in sidequest-labs/auth set `D1_ACCOUNT_ID`, `D1_DATABASE_ID` and `D1_API_TOKEN` for Auth's remote D1, then run `pnpm run create-user person@example.test "Display Name"` without --admin. Store the generated password in a password manager and share it securely with that participant.
+4. Use the shared user IDs (OIDC `sub`) from Auth. Set comma-separated Worker secrets `AUCTION_SELLER_SUBS`, `AUCTION_BIDDER_SUBS` and `AUCTION_VIEWER_SUBS` on `cloudflare-live-auction`. Use a space for an empty list. All listed participants may watch. The API config pins `ACCOUNT_TOKEN_ISSUER` to the web origin, `ACCOUNT_TOKEN_AUDIENCE` to the API origin and `ACCOUNT_TOKEN_JWKS_URL` to the web origin plus `/api/auth/jwks`. No Auth resource registration or identity mapping is needed. Production had no trusted signing key and returned 503. Staging auction IDs and actors remain unchanged.
 
 The staging environment enables `DEMO_MODE`; production disables it. Staging demo routes sign
 15-minute, auction-scoped tokens with the `DEMO_AUTH_PRIVATE_JWK` Worker secret. Set that secret
@@ -78,5 +55,4 @@ These scripts build with the Cloudflare Vite plugin before deployment. Review th
 and rate-limit bindings and authentication values in each mode before changing configuration.
 
 The [CI workflow](../.github/workflows/ci.yml) runs checks and deployment dry runs, without deploying
-Workers. For an optional integration flow that writes data to a deployed API, see
-[Development](development.md#checks-and-generated-files).
+Workers. See [Development](development.md#browser-ci) for loopback integration checks.

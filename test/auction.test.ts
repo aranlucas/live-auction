@@ -756,3 +756,35 @@ describe("live auction API", () => {
     });
   });
 });
+
+it("rejects unlisted accounts even with a seller claim", async () => {
+  const result = await request("/v1/auctions/restricted", {
+    headers: await actorHeaders("outsider", "seller"),
+  });
+
+  expect(result.status).toBe(403);
+});
+
+it("only the creator can close a lot, even among listed sellers", async () => {
+  await createAndStart("ownership");
+  await Promise.all(
+    ["seller-integration", "test-viewer"].map(async (subject) => {
+      const response = await request("/v1/auctions/ownership/close", {
+        method: "POST",
+        headers: await actorHeaders(subject, "seller", "other-close"),
+      });
+
+      expect(response.status).toBe(403);
+    }),
+  );
+});
+
+it("rejects expired account credentials even for a listed seller", async () => {
+  const token = await tokenFor("seller-1", "seller", { expiresAt: 1 });
+
+  const response = await request("/v1/auctions/expired", {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  expect(response.status).toBe(401);
+});

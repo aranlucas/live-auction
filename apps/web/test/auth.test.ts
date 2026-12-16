@@ -1,0 +1,169 @@
+// @vitest-environment node
+import { z } from "zod";
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import { SignJWT, generateKeyPair, exportJWK, jwtVerify, createLocalJWKSet } from "jose";
+import { it, expect, vi, afterEach } from "vitest";
+import { authResponse } from "#/server/auth";
+
+const issuer = "https://auth.aranlucas.workers.dev/api/auth";
+const origin = "https://web.example.test";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+// Only a verified ID token from our issuer may establish the session used to sign API requests.
+it.each([
+  "valid",
+  "issuer",
+  "RS384",
+  "ES256",
+  "audience",
+  "expiry",
+  "signature",
+  "nonce",
+  "missing",
+  "scope",
+])("OIDC callback: %s", async (scenario) => {
+  const DB = new DatabaseSync(":memory:");
+  DB.exec(readFileSync(new URL("../migrations/0001_better_auth.sql", import.meta.url), "utf8"));
+
+  const env = {
+    DB,
+    BETTER_AUTH_URL: origin,
+    BETTER_AUTH_SECRET: crypto.randomUUID(),
+    BETTER_AUTH_CLIENT_ID: "client",
+    BETTER_AUTH_CLIENT_SECRET: "secret",
+    AUCTION_API_URL: "https://api.example.test",
+  };
+
+  const alg = ["RS384", "ES256"].includes(scenario) ? scenario : "RS256";
+  const iss = scenario === "issuer" ? "https://other.example.test" : issuer;
+  const keys = await generateKeyPair(alg);
+  const jwks = { keys: [{ ...(await exportJWK(keys.publicKey)), alg, kid: "test" }] };
+  let token = "";
+  let profileCalls = 0;
+  vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+    const url = input instanceof Request ? input.url : String(input);
+
+    if (url === issuer + "/.well-known/openid-configuration") {
+      return Response.json({
+        userinfo_endpoint: issuer + "/userinfo",
+        issuer: iss,
+        authorization_endpoint: issuer + "/authorize",
+        token_endpoint: issuer + "/token",
+        jwks_uri: issuer + "/jwks",
+        id_token_signing_alg_values_supported: [alg],
+      });
+    }
+
+    if (url === issuer + "/userinfo") {
+      profileCalls++;
+
+      return Response.json({
+        sub: "shared-id",
+        name: "Test",
+        email: "one@example.test",
+        email_verified: true,
+      });
+    }
+
+    if (url === issuer + "/jwks") {
+      return Promise.resolve(Response.json(jwks));
+    }
+
+    if (url === issuer + "/token") {
+      return Response.json({
+        access_token: "test",
+        scope: scenario === "scope" ? "openid profile" : "openid profile email",
+        token_type: "Bearer",
+        expires_in: 300,
+        id_token: scenario === "missing" ? undefined : token,
+      });
+    }
+
+    throw new Error("Unexpected fetch");
+  });
+  const cookies = new Map<string, string>();
+
+  async function call(path: string, body?: Record<string, string>) {
+    const response = await authResponse(
+      new Request(origin + "/api/auth/" + path, {
+        method: body ? "POST" : "GET",
+        headers: {
+          origin,
+          "content-type": "application/json",
+          cookie: [...cookies.values()].join("; "),
+        },
+        body: JSON.stringify(body),
+      }),
+      env,
+    );
+
+    for (const cookie of response.headers.getSetCookie()) {
+      cookies.set(cookie.split("=")[0], cookie.split(";")[0]);
+    }
+
+    return response;
+  }
+
+  expect((await call("token")).status).toBe(401);
+  const login = await call("sign-in/social", { provider: "sidequest", callbackURL: origin + "/" });
+  const params = new URL(z.object({ url: z.url() }).parse(await login.json()).url).searchParams;
+  expect(params.get("redirect_uri")).toBe(origin + "/api/auth/callback/sidequest");
+  expect(params.get("scope")?.split(" ")).toEqual(
+    expect.arrayContaining(["openid", "profile", "email"]),
+  );
+  expect(params.get("code_challenge_method")).toBe("S256");
+  expect(params.get("nonce")).toBeTruthy();
+  token = await new SignJWT({
+    email: "one@example.test",
+    email_verified: true,
+    name: "Test",
+    nonce: scenario === "nonce" ? "bad" : params.get("nonce"),
+  })
+    .setProtectedHeader({ alg, kid: "test" })
+    .setSubject("shared-id")
+    .setIssuer(iss)
+    .setAudience(scenario === "audience" ? "bad" : "client")
+    .setIssuedAt()
+    .setExpirationTime(scenario === "expiry" ? 1 : "5m")
+    .sign(scenario === "signature" ? (await generateKeyPair(alg)).privateKey : keys.privateKey);
+  await call(
+    "callback/sidequest?" +
+      new URLSearchParams({ state: params.get("state") ?? "", code: "code" }).toString(),
+  );
+  expect(profileCalls).toBe(0);
+  const response = await call("token");
+  expect(response.status).toBe(scenario === "valid" ? 200 : 401);
+
+  if (scenario !== "valid") {
+    DB.close();
+
+    return;
+  }
+
+  {
+    const result = await jwtVerify(
+      z.object({ token: z.string() }).parse(await response.json()).token,
+      createLocalJWKSet(await (await call("jwks")).json()),
+      { issuer: origin, audience: env.AUCTION_API_URL },
+    );
+
+    expect(result.payload.sub).toBe("shared-id");
+    await call("sign-out", {});
+    expect((await call("token")).status).toBe(401);
+  }
+
+  DB.close();
+});
+
+it("fails closed before contacting discovery if Worker secrets are absent", async () => {
+  const response = await authResponse(new Request(origin + "/api/auth/token"), {
+    DB: new DatabaseSync(":memory:"),
+  });
+
+  expect(response.status).toBe(503);
+  expect(await response.text()).toContain("BETTER_AUTH_SECRET");
+});

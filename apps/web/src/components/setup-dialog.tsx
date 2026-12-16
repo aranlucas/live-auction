@@ -25,7 +25,13 @@ export function SetupDialog({
     defaultValues: config,
     validators: { onSubmit: testRoomConfigSchema },
     onSubmit: ({ value }) => {
-      onSave(testRoomConfigSchema.parse(value));
+      onSave(
+        testRoomConfigSchema.parse(
+          import.meta.env.DEV
+            ? value
+            : { ...value, sellerToken: "", bidderToken: "", viewerToken: "" },
+        ),
+      );
       onOpenChange(false);
     },
   });
@@ -45,7 +51,7 @@ export function SetupDialog({
             <div>
               <Dialog.Title>Room setup</Dialog.Title>
               <Dialog.Description id="setup-description">
-                Start instantly with a temporary room, or connect your own API credentials.
+                Start instantly with a temporary room, or select a room for your signed-in account.
               </Dialog.Description>
             </div>
             <Dialog.Close className="icon-button" aria-label="Close setup">
@@ -127,37 +133,39 @@ export function SetupDialog({
                   )}
                 </form.Field>
               </div>
-
-              <div className="form-section">
-                <div className="form-section-title">
-                  <KeyRound size={17} />
-                  Short-lived JWTs
-                </div>
-                {(
-                  [
-                    ["sellerToken", "Seller token"],
-                    ["bidderToken", "Bidder token"],
-                    ["viewerToken", "Viewer token"],
-                  ] as const
-                ).map(([name, label]) => (
-                  <form.Field key={name} name={name}>
-                    {(field) => (
-                      <label className="field-label">
-                        {label}
-                        <textarea
-                          rows={2}
-                          value={field.state.value}
-                          onBlur={field.handleBlur}
-                          onChange={(event) => field.handleChange(event.target.value.trim())}
-                          placeholder="eyJhbGciOiJFUzI1NiIs…"
-                          spellCheck={false}
-                        />
-                      </label>
-                    )}
-                  </form.Field>
-                ))}
-              </div>
-
+              {import.meta.env.DEV &&
+                typeof location !== "undefined" &&
+                location.hostname === "127.0.0.1" && (
+                  <div className="form-section">
+                    <div className="form-section-title">
+                      <KeyRound size={17} />
+                      Short-lived JWTs
+                    </div>
+                    {(
+                      [
+                        ["sellerToken", "Seller token"],
+                        ["bidderToken", "Bidder token"],
+                        ["viewerToken", "Viewer token"],
+                      ] as const
+                    ).map(([name, label]) => (
+                      <form.Field key={name} name={name}>
+                        {(field) => (
+                          <label className="field-label">
+                            {label}
+                            <textarea
+                              rows={2}
+                              value={field.state.value}
+                              onBlur={field.handleBlur}
+                              onChange={(event) => field.handleChange(event.target.value.trim())}
+                              placeholder="eyJhbGciOiJFUzI1NiIs…"
+                              spellCheck={false}
+                            />
+                          </label>
+                        )}
+                      </form.Field>
+                    ))}
+                  </div>
+                )}{" "}
               <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
                 {([canSubmit, isSubmitting]) => (
                   <button

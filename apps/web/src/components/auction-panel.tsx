@@ -110,8 +110,8 @@ function emptyAction(props: AuctionPanelProps) {
     return {
       icon: Sparkles,
       title: "Connect to this auction",
-      description: "Open room setup to connect credentials for this auction.",
-      label: "Connect credentials",
+      description: "Sign in to access a hosted lot or open room setup to select a room.",
+      label: "Room settings",
       pending: false,
       disabled: false,
       run: props.onOpenSetup,
@@ -341,7 +341,7 @@ function SellerControls({
         <span>Seller controls</span>
         {!hasSellerToken && (
           <button className="text-button" type="button" onClick={onOpenSetup}>
-            Add token
+            Room setup
           </button>
         )}
       </div>

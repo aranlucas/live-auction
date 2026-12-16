@@ -3,6 +3,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -11,12 +12,15 @@ import { useNavigate } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
+import { AccountControls } from "#/components/account-controls";
 import { ActivityFeed } from "#/components/activity-feed";
 import { AuctionPanel } from "#/components/auction-panel";
 import { EventLedger } from "#/components/event-ledger";
 import { LiveStage } from "#/components/live-stage";
 import { RoomHeader } from "#/components/room-header";
+import { useAccount } from "#/hooks/use-account";
 import { useAuctionRoom } from "#/hooks/use-auction-room";
+import { hostedLotConfig, withAccountCredentials } from "#/lib/account";
 import {
   command,
   createAuction,
@@ -138,19 +142,28 @@ function AuctionRoom({
     }
   }, [autoJoin, config, initial.restored, navigateToAuction, routeAuctionId, storageReady]);
 
-  const room = useAuctionRoom(config);
+  const account = useAccount();
+
+  // The signed-in account acts only in rooms on its own API that have no pasted credentials.
+  // Saved room state never holds the account token.
+  const roomConfig = useMemo(
+    () => withAccountCredentials(config, account.token),
+    [account.token, config],
+  );
+
+  const room = useAuctionRoom(roomConfig);
 
   const mutation = useMutation({
     mutationFn: (action: RoomAction) => {
       if (action.type === "create") {
-        return createAuction(config);
+        return createAuction(roomConfig);
       }
 
       if (action.type === "bid") {
-        return placeBid(config, action.amountCents);
+        return placeBid(roomConfig, action.amountCents);
       }
 
-      return command(config, action.action);
+      return command(roomConfig, action.action);
     },
     onSuccess: async (result) => {
       toast.success(result.ok ? result.event.type : "Command completed");
@@ -250,6 +263,18 @@ function AuctionRoom({
         connected={room.connected}
         apiDocsUrl={new URL("/openapi.json", config.apiBaseUrl).toString()}
         onOpenSetup={() => setSetupOpen(true)}
+        accountControls={
+          storageReady ? (
+            <AccountControls
+              account={account}
+              onHostLot={() => {
+                if (account.token) {
+                  saveConfig(hostedLotConfig(account.token));
+                }
+              }}
+            />
+          ) : null
+        }
       />
 
       <main className="room-layout" id="room" tabIndex={-1}>
@@ -258,6 +283,11 @@ function AuctionRoom({
           <ActivityFeed events={room.events} currencyCode={room.auction?.currency} />
         </div>
         <div className="control-column">
+          {account.tokenError && (
+            <div className="error-banner" role="alert">
+              {errorMessage(account.tokenError)}
+            </div>
+          )}
           {queryError && !isMissing ? (
             <div className="error-banner" role="alert">
               <AlertTriangle size={18} />
@@ -270,10 +300,12 @@ function AuctionRoom({
           <AuctionPanel
             auction={room.auction}
             roomAuctionId={routeAuctionId}
-            bidderLabel={tokenSubject(config.bidderToken)}
-            hasSellerToken={Boolean(config.sellerToken)}
-            hasBidderToken={Boolean(config.bidderToken)}
-            hasCredentials={Boolean(config.viewerToken || config.bidderToken || config.sellerToken)}
+            bidderLabel={tokenSubject(roomConfig.bidderToken)}
+            hasSellerToken={Boolean(roomConfig.sellerToken)}
+            hasBidderToken={Boolean(roomConfig.bidderToken)}
+            hasCredentials={Boolean(
+              roomConfig.viewerToken || roomConfig.bidderToken || roomConfig.sellerToken,
+            )}
             launchingDemo={launchMutation.isPending}
             joiningDemo={joinMutation.isPending}
             pendingAction={pendingAction}
@@ -294,7 +326,7 @@ function AuctionRoom({
             onJoinDemo={joinDemo}
             onLaunchDemo={launchDemo}
             onOpenSetup={() => setSetupOpen(true)}
-            showJoinDemo={isDemoAuction && !config.bidderToken}
+            showJoinDemo={isDemoAuction && !roomConfig.bidderToken}
           />
           <EventLedger
             events={room.events}

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Gavel, Radio, Settings2 } from "lucide-react";
 
 interface RoomHeaderProps {
@@ -5,6 +6,7 @@ interface RoomHeaderProps {
   connected: boolean;
   apiDocsUrl: string;
   onOpenSetup: () => void;
+  accountControls?: ReactNode;
 }
 
 export function RoomHeader({
@@ -12,6 +14,7 @@ export function RoomHeader({
   connected,
   apiDocsUrl,
   onOpenSetup,
+  accountControls,
 }: RoomHeaderProps) {
   return (
     <>
@@ -35,6 +38,7 @@ export function RoomHeader({
             <Radio size={15} />
             <span>{connectionLabel}</span>
           </div>
+          {accountControls}
           <button className="header-button" onClick={onOpenSetup} type="button">
             <Settings2 size={14} />
             Room setup

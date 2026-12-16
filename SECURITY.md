@@ -1,8 +1,6 @@
 # Security policy
 
-Gavel Live is a demo application, not a payment or identity platform. The auction API accepts
-short-lived JWTs from a configured issuer and trusts the `role` claim for seller, bidder, and
-viewer access. Deployments must use an issuer that controls role assignment and key rotation.
+Gavel Live verifies shared RS256 ID tokens through Better Auth. Production accepts short-lived ES256 API tokens signed by the web app. The API maps the verified shared subject to participant lists. Only isolated staging demo sessions use signed role claims.
 
 ## Credential handling
 

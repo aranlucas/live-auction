@@ -17,9 +17,11 @@ const privateJwkSchema = z
   })
   .passthrough();
 
+// Staging only: anonymous visitors get short-lived, auction-scoped tokens without an account.
+// Production disables DEMO_MODE, so it neither mints nor trusts these tokens.
 export interface DemoSessionEnvironment {
-  AUTH_ISSUER: string;
-  AUTH_AUDIENCE: string;
+  DEMO_TOKEN_ISSUER: string;
+  DEMO_TOKEN_AUDIENCE: string;
   DEMO_AUTH_PRIVATE_JWK?: string;
 }
 
@@ -100,8 +102,8 @@ async function issueToken(
     return await new SignJWT({ role, auctionId })
       .setProtectedHeader({ alg: "ES256", kid: jwk.kid })
       .setSubject(subject)
-      .setIssuer(env.AUTH_ISSUER)
-      .setAudience(env.AUTH_AUDIENCE)
+      .setIssuer(env.DEMO_TOKEN_ISSUER)
+      .setAudience(env.DEMO_TOKEN_AUDIENCE)
       .setIssuedAt()
       .setExpirationTime(expiresAt)
       .sign(signingKey);
