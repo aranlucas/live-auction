@@ -13,6 +13,29 @@ RS256 JWTs using `AUTH_JWKS_URL` when non-empty, otherwise `AUTH_JWKS_JSON`. Kee
 in configuration; private signing keys belong in Worker secrets. See [Security](../SECURITY.md)
 for issuer and credential requirements.
 
+Staging and production trust different keys and audiences, so a token from one environment never
+authenticates against the other:
+
+| Mode         | `AUTH_AUDIENCE`                   | Trusted keys (`AUTH_JWKS_JSON`)                  |
+| ------------ | --------------------------------- | ------------------------------------------------ |
+| `staging`    | `cloudflare-live-auction-staging` | `STAGING_DEMO_JWKS`, the public demo-session key |
+| `production` | `cloudflare-live-auction`         | `PRODUCTION_JWKS`, production-only keys          |
+
+`PRODUCTION_JWKS` in [`cloudflare.config.ts`](../cloudflare.config.ts) is empty until you add the
+production issuer's public JWKS. Until then, production's authenticated routes return
+`503 AUTH_CONFIGURATION_ERROR`. To create a production key pair:
+
+```sh
+pnpm auth:keygen .auction-auth-production-private.jwk .auction-auth-production-public.jwks.json
+```
+
+Paste the printed `publicJwksValue` into `PRODUCTION_JWKS`, and keep the private key with whatever
+issues production tokens, for example
+`pnpm --silent auth:token -- --private-jwk-path .auction-auth-production-private.jwk ...`. Never add
+the staging demo key to production: staging hands tokens signed with it to anonymous visitors.
+`test/tooling/cloudflare-config.test.ts` fails if production trusts any staging key or shares
+staging's audience.
+
 The staging environment enables `DEMO_MODE`; production disables it. Staging demo routes sign
 15-minute, auction-scoped tokens with the `DEMO_AUTH_PRIVATE_JWK` Worker secret. Set that secret
 for staging with the Cloudflare CLI:
@@ -23,10 +46,10 @@ pnpm exec cf workers secrets bulk --worker cloudflare-live-auction-staging \
 ```
 
 This reads the private JWK from `.auction-auth-private.jwk` without putting it in a command
-argument. Its `kid` and key pair must match a public key in the staging `AUTH_JWKS_JSON` JWKS.
-Generate a pair with `pnpm auth:keygen`; the command prints the public `publicJwksValue` and writes
-the private key to an ignored file. If rotating the demo key, deploy the matching public JWKS and
-private secret together. Production does not need this secret while demo mode stays disabled.
+argument. Its `kid` and key pair must match a public key in `STAGING_DEMO_JWKS`. Generate a pair
+with `pnpm auth:keygen`; the command prints the public `publicJwksValue` and writes the private key
+to an ignored file. If rotating the demo key, deploy the matching public JWKS and private secret
+together. Production does not need this secret while demo mode stays disabled.
 
 Add each deployed web-client origin to `WEB_ORIGINS`, including any custom domains. Origins must
 match exactly, including scheme and port. The API only applies CORS to `/v1/*` routes.

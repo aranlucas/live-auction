@@ -24,14 +24,17 @@ pnpm --filter gavel-live-web dev
 ```
 
 The web app is available at `https://live-auction.localhost`. Both services use Portless; its first
-run may ask to bind port 443 and trust a local certificate. The client defaults to the staging API.
-Use **Room setup → Advanced setup** to enter a different API URL and auction credentials.
+run may ask to bind port 443 and trust a local certificate. The client defaults to the staging API,
+which is offline. Use **Room setup → Advanced setup** to enter a different API URL and auction
+credentials.
 
 ## Create local test credentials
 
 The local API config uses the default issuer `https://cloudflare-live-auction.example` and audience
-`cloudflare-live-auction`. To issue local tokens and create local demo sessions, generate a keypair
-and configure the local API to verify the matching public key:
+`cloudflare-live-auction`. It trusts no signing key by default, so authenticated routes return
+`503 AUTH_CONFIGURATION_ERROR` until `.dev.vars` sets `AUTH_JWKS_JSON`. To issue local tokens and
+create local demo sessions, generate a keypair and configure the local API to verify the matching
+public key:
 
 ```sh
 pnpm auth:keygen
@@ -114,4 +117,5 @@ when running the workflow locally, since each regression job replaces source fil
 It creates auctions with unique IDs and performs real writes, so run it only against an environment
 you administer. It requires a signing key that matches that API's configured public key. Set
 `AUCTION_AUTH_PRIVATE_JWK`, `AUCTION_AUTH_ISSUER`, or `AUCTION_AUTH_AUDIENCE` to override the
-defaults; `--no-report` disables its HTML report.
+defaults; staging needs `AUCTION_AUTH_AUDIENCE=cloudflare-live-auction-staging`. `--no-report`
+disables its HTML report.

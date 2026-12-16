@@ -1,8 +1,9 @@
 node_modules/
 *.cpuprofile
 .dev.vars
-.auction-auth-private.jwk
-.auction-auth-public.jwks.json
+# Local signing keys from pnpm auth:keygen, including per-environment pairs
+.auction-auth-*.jwk
+.auction-auth-*.jwks.json
 dist/
 coverage/
 artifacts/
