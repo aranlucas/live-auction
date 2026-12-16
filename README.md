@@ -4,17 +4,20 @@ Gavel Live is an original, Whatnot-inspired live-commerce auction demo. Sellers 
 offers, and viewers follow saved changes over WebSockets. The API is built with Cloudflare Workers,
 Hono, and Durable Objects; the browser client uses React and TanStack Start.
 
-[Open the live demo](https://gavel-live-web.aranlucas.workers.dev) ·
-[Staging API](https://cloudflare-live-auction-staging.aranlucas.workers.dev) ·
 [OpenAPI contract](openapi.yaml)
 
 ## Try the demo
 
-Open the live demo and choose **Launch instant demo**. It creates a temporary staging auction and
-seller, bidder, and viewer credentials. Use **Open another bidder** to join the same auction in a
-separate tab with its own bidder identity. Each tab keeps credentials in `sessionStorage`; demo
-credentials expire after 15 minutes. The web client also supports a custom API, auction ID, and test
-tokens through **Room setup → Advanced setup**.
+> [!NOTE]
+> The hosted demo is offline. Its web client (`gavel-live-web.aranlucas.workers.dev`) and staging
+> API (`cloudflare-live-auction-staging.aranlucas.workers.dev`) return Cloudflare error 1042. To
+> try Gavel Live, [run it locally](#run-locally).
+
+When the hosted demo is online, choose **Launch instant demo**. It creates a temporary staging
+auction and seller, bidder, and viewer credentials. Use **Open another bidder** to join the same
+auction in a separate tab with its own bidder identity. Each tab keeps credentials in
+`sessionStorage`; demo credentials expire after 15 minutes. The web client also supports a custom
+API, auction ID, and test tokens through **Room setup → Advanced setup**.
 
 ## Run locally
 
@@ -35,8 +38,9 @@ pnpm --filter gavel-live-web dev
 
 The client is available at `https://live-auction.localhost`. Both commands use Portless, which may
 ask for permission to bind port 443 and trust a local development certificate on first use. The
-client defaults to the staging API. For a local room, select the local API in advanced setup and
-configure credentials using [Development](docs/development.md#create-local-test-credentials).
+client defaults to the staging API, which is offline. For a local room, select the local API in
+advanced setup and configure credentials using
+[Development](docs/development.md#create-local-test-credentials).
 
 ## How it works
 

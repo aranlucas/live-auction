@@ -466,6 +466,13 @@ export class Auction extends DurableObject<Env> {
         };
       }
 
+      // Roles come from separate tokens, so the seller's identity can also hold a bidder token.
+      if (row.seller_id === bidderId) {
+        return {
+          result: failure(403, "SELLER_CANNOT_BID", "The seller cannot bid on their own auction"),
+        };
+      }
+
       const replay = this.replayIdempotentRequest(bidderId, idempotencyKey, "bid", fingerprint);
 
       if (replay) {

@@ -428,6 +428,46 @@ describe("live auction API", () => {
     expect(reused.error.code).toBe("IDEMPOTENCY_KEY_REUSED");
   });
 
+  it("rejects a bid from the auction's seller even with a bidder token", async () => {
+    const id = "seller-self-bid";
+    await createAndStart(id);
+
+    // createAndStart creates the auction as seller-1; the same subject now holds a bidder token.
+    const selfBid = await request(`/v1/auctions/${id}/bids`, {
+      method: "POST",
+      headers: await bidderHeaders("seller-1", "self-bid"),
+      body: JSON.stringify({ amountCents: 1_000 }),
+    });
+
+    expect(selfBid.status).toBe(403);
+    const rejected = operationFailureSchema.parse(await selfBid.json());
+    expect(rejected.error.code).toBe("SELLER_CANNOT_BID");
+
+    const history = historyResultSchema.parse(
+      await (await request(`/v1/auctions/${id}/history`)).json(),
+    );
+
+    assert.equal(history.ok, true);
+    expect(history.auction.bidCount).toBe(0);
+    expect(history.auction.leaderId).toBeNull();
+    expect(history.events.map((event) => event.type)).toEqual([
+      "auction.created",
+      "auction.started",
+    ]);
+
+    // Only the seller is blocked: another bidder can still open at the start price.
+    const opening = await readActionResult(
+      await request(`/v1/auctions/${id}/bids`, {
+        method: "POST",
+        headers: await bidderHeaders("bidder-1", "opening-bid"),
+        body: JSON.stringify({ amountCents: 1_000 }),
+      }),
+    );
+
+    assert.equal(opening.ok, true);
+    expect(opening.auction.leaderId).toBe("bidder-1");
+  });
+
   it("extends a deadline for a last-second bid", async () => {
     const id = "anti-snipe";
     await createAndStart(id, {

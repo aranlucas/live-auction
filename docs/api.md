@@ -18,6 +18,9 @@ auction. Configure the trusted issuer and keys on the Worker; see [Deployment](d
 | `bidder` | Place bids                                              |
 | `viewer` | Read auction state and history, and subscribe to events |
 
+A seller cannot bid on its own auction: a bid whose token subject matches the auction's seller
+returns `403 SELLER_CANNOT_BID`, even with a bidder token.
+
 All three roles can read and subscribe. Send REST credentials as `Authorization: Bearer <JWT>`. A
 WebSocket handshake sends the token in its subprotocol list because browser WebSocket APIs cannot
 set an Authorization header:
@@ -28,7 +31,8 @@ Sec-WebSocket-Protocol: auction.v1, auth.<JWT>
 
 Demo-session routes are public only when `DEMO_MODE` is `enabled`. Demo JWTs are scoped to one
 auction and expire after 15 minutes. The bidder join route only issues a credential for a matching,
-live demo auction. The [README](../README.md) links the staging API and demo.
+live demo auction. Staging demo tokens use staging's own audience and key, so production rejects
+them. The hosted staging demo is offline; see the [README](../README.md).
 
 ## Commands and retries
 

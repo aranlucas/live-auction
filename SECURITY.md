@@ -12,7 +12,9 @@ viewer access. Deployments must use an issuer that controls role assignment and 
   client and are available to scripts running in that browser origin.
 - Demo tokens are scoped to one auction and expire after 15 minutes. Keep `DEMO_MODE` disabled in
   production unless public demo-session issuance is an intentional feature.
-- Do not use a development or staging signing key for production users.
+- Do not use a development or staging signing key for production users. Staging and production
+  verify different audiences and keys; `test/tooling/cloudflare-config.test.ts` fails if
+  production trusts a staging key or accepts staging's audience.
 
 The demo does not process payment or carry video. Do not use it to collect payment credentials or
 to run real-money auctions.

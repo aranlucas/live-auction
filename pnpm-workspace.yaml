@@ -63,4 +63,3 @@ minimumReleaseAgeExclude:
   - vite@8.3.5
 overrides:
   "js-yaml@4": 4.3.2
-  "undici@7": 7.29.1

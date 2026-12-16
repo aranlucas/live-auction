@@ -178,7 +178,9 @@ Give each role separate permissions:
 | Bidder | Place an idempotent bid on a live auction                      |
 | Viewer | Read state/history and subscribe to live events                |
 
-A seller token cannot bid, and a bidder token cannot start, close, or cancel an auction.
+A seller token cannot bid, and a bidder token cannot start, close, or cancel an auction. The
+authority also rejects a bid whose subject is the auction's seller, since one identity can hold
+tokens for both roles.
 
 ### 12:00-25:00: Draw the smallest complete architecture
 
