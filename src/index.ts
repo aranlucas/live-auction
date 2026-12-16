@@ -146,16 +146,18 @@ const websocketHeaders = zValidator("header", websocketHeadersSchema, (result) =
   }
 });
 
+const authenticationStatus = {
+  UNAUTHENTICATED: 401,
+  NOT_A_PARTICIPANT: 403,
+  AUTH_CONFIGURATION_ERROR: 503,
+} as const satisfies Record<AuthenticationError["code"], number>;
+
 const authenticatedActor = createMiddleware<AppEnvironment>(async (context, next) => {
   try {
     context.set("actor", await authenticate(context.req.raw, context.env));
   } catch (error) {
     if (error instanceof AuthenticationError) {
-      throw new HttpError(
-        error.code === "AUTH_CONFIGURATION_ERROR" ? 503 : 401,
-        error.code,
-        error.message,
-      );
+      throw new HttpError(authenticationStatus[error.code], error.code, error.message);
     }
 
     throw error;
@@ -165,7 +167,7 @@ const authenticatedActor = createMiddleware<AppEnvironment>(async (context, next
 });
 
 const sellerActor = createMiddleware<AppEnvironment>(async (context, next) => {
-  if (context.get("actor").role !== "seller") {
+  if (!context.get("actor").roles.includes("seller")) {
     throw new HttpError(403, "FORBIDDEN", "This operation requires the seller role");
   }
 
@@ -173,7 +175,7 @@ const sellerActor = createMiddleware<AppEnvironment>(async (context, next) => {
 });
 
 const bidderActor = createMiddleware<AppEnvironment>(async (context, next) => {
-  if (context.get("actor").role !== "bidder") {
+  if (!context.get("actor").roles.includes("bidder")) {
     throw new HttpError(403, "FORBIDDEN", "This operation requires the bidder role");
   }
 
@@ -472,6 +474,7 @@ app.get(
     headers.delete("Authorization");
     headers.set("Sec-WebSocket-Protocol", AUCTION_SUBPROTOCOL);
     headers.set("X-Auction-Id", auctionId);
+    headers.set("X-Auction-Actor", encodeURIComponent(JSON.stringify(context.get("actor"))));
 
     return exports.AuctionFanout.getByName(`${auctionId}:${shard}`).fetch(
       new Request(context.req.raw, { headers }),

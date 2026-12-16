@@ -7,7 +7,7 @@ Baseline: remote default `fe344c9` (merged untangle pass #70). Clean isolated wo
 - `src/index.ts`, `auth.ts`, `openapi.ts`, `model.ts`: Hono REST/OpenAPI boundary; jose signature, issuer, audience and role verification; auction-scoped JWTs; path/body/query validation, body limits, CORS and per-actor rate limits. Seller ownership is checked again inside the authority.
 - `src/auction.ts`: one SQLite Durable Object per auction. Creation, start, bid, cancel and deadline close; ordered immutable history, actor/key idempotency records, alarm scheduling and database triggers. Transactions include alarm mutations; reads close overdue auctions. No payment or external inventory transaction exists.
 - `src/fanout.ts`, `realtime-topology.ts`: sharded WebSocket hibernation, persisted catch-up, bootstrap buffering and monotonic cursors. Fanout is best effort; HTTP polling is the documented repair path.
-- `src/demo-session.ts`, auth CLI: short-lived demo identities, signing configuration, guest bidder minting restricted to live demo-owned rooms. Production disables minting. Public JWKS is not secret.
+- `src/demo-session.ts`, demo key generator: short-lived demo identities, signing configuration, guest bidder minting restricted to live demo-owned rooms. Production disables minting. Public JWKS is not secret.
 - `apps/web`: SSR routes, room/session restoration, TanStack Query polling plus sockets, setup/demo/join flows, bidding and seller commands. Tokens stay in tab session storage; explicit room/API changes reject mismatched restored configuration.
 - Existing CI: type/lint/format/OpenAPI checks, Worker and web Vitest behavior/integration suites, compiled SSR render checks and deployment dry runs. Production integration is opt-in and is not used for this audit.
 
@@ -22,7 +22,7 @@ Location: `apps/web/src/components/auction-panel.tsx`, form defaults/effect and 
 - Concurrent equal bids, persistence after eviction, replay with changed payload, cross-auction tokens, seller ownership, unsafe integer next-minimum, alarm close and late-bid rejection already have meaningful integration coverage. Existing code enforces these contracts; no replacement architecture is justified.
 - Stale HTTP/socket snapshots: Query structural sharing retains the highest version, old socket identity is checked, and existing hook tests cover cancellation and credential changes. Do not reimplement ordering.
 - Fanout delivery failure is logged and does not reverse a committed bid. Polling/bootstrap repair authoritative state; exactly-once event delivery is not a promised contract.
-- JWT expiry is validated when present; requiring an additional claim would change the existing issuer contract without evidence of a product requirement.
+- JWT expiry is required for account and demo tokens.
 
 ## Validation and framework applicability
 

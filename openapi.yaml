@@ -10,8 +10,11 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: JWT subject becomes actorId; the signed role claim determines seller, bidder, or viewer
-        permissions.
+      description: An account token from the Gavel Live web app after shared-auth sign-in. Its subject
+        (the shared-auth user ID) becomes actorId, and the deployment's AUCTION_SELLER_SUBS,
+        AUCTION_BIDDER_SUBS and AUCTION_VIEWER_SUBS lists grant seller, bidder or viewer
+        permissions. Demo-enabled environments also accept the auction-scoped demo tokens from
+        /v1/demo-session.
   schemas:
     Health:
       type: object
@@ -649,7 +652,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: Insufficient role or auction ownership
+          description: Account is not a participant, or lacks the role or auction ownership
           content:
             application/json:
               schema:
@@ -685,7 +688,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "503":
-          description: Temporarily unavailable
+          description: Temporarily unavailable or sign-in not configured
           content:
             application/json:
               schema:
@@ -722,7 +725,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: Insufficient role or auction ownership
+          description: Account is not a participant, or lacks the role or auction ownership
           content:
             application/json:
               schema:
@@ -758,7 +761,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "503":
-          description: Temporarily unavailable
+          description: Temporarily unavailable or sign-in not configured
           content:
             application/json:
               schema:
@@ -810,7 +813,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: Insufficient role or auction ownership
+          description: Account is not a participant, or lacks the role or auction ownership
           content:
             application/json:
               schema:
@@ -846,7 +849,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "503":
-          description: Temporarily unavailable
+          description: Temporarily unavailable or sign-in not configured
           content:
             application/json:
               schema:
@@ -897,7 +900,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: Insufficient role or auction ownership
+          description: Account is not a participant, or lacks the role or auction ownership
           content:
             application/json:
               schema:
@@ -933,7 +936,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "503":
-          description: Temporarily unavailable
+          description: Temporarily unavailable or sign-in not configured
           content:
             application/json:
               schema:
@@ -984,7 +987,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: Insufficient role or auction ownership
+          description: Account is not a participant, or lacks the role or auction ownership
           content:
             application/json:
               schema:
@@ -1020,7 +1023,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "503":
-          description: Temporarily unavailable
+          description: Temporarily unavailable or sign-in not configured
           content:
             application/json:
               schema:
@@ -1071,7 +1074,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: Insufficient role or auction ownership
+          description: Account is not a participant, or lacks the role or auction ownership
           content:
             application/json:
               schema:
@@ -1107,7 +1110,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "503":
-          description: Temporarily unavailable
+          description: Temporarily unavailable or sign-in not configured
           content:
             application/json:
               schema:
@@ -1163,7 +1166,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: Insufficient role or auction ownership
+          description: Account is not a participant, or lacks the role or auction ownership
           content:
             application/json:
               schema:
@@ -1199,7 +1202,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "503":
-          description: Temporarily unavailable
+          description: Temporarily unavailable or sign-in not configured
           content:
             application/json:
               schema:
@@ -1246,7 +1249,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "403":
-          description: Insufficient role or auction ownership
+          description: Account is not a participant, or lacks the role or auction ownership
           content:
             application/json:
               schema:
@@ -1282,7 +1285,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "503":
-          description: Temporarily unavailable
+          description: Temporarily unavailable or sign-in not configured
           content:
             application/json:
               schema:

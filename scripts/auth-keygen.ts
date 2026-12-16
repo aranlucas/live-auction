@@ -7,7 +7,7 @@ const privatePath = process.argv[2] ?? ".auction-auth-private.jwk";
 
 const publicPath = process.argv[3] ?? ".auction-auth-public.jwks.json";
 
-const { publicKey, privateKey } = await generateKeyPair("ES256", {
+const { publicKey, privateKey } = await generateKeyPair("RS256", {
   extractable: true,
 });
 
@@ -15,14 +15,14 @@ const kid = crypto.randomUUID();
 
 const publicJwk = {
   ...(await exportJWK(publicKey)),
-  alg: "ES256",
+  alg: "RS256",
   use: "sig",
   kid,
 };
 
 const privateJwk = {
   ...(await exportJWK(privateKey)),
-  alg: "ES256",
+  alg: "RS256",
   use: "sig",
   kid,
 };

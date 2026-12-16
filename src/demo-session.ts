@@ -12,14 +12,16 @@ const privateJwkSchema = z
   .object({
     kty: z.string(),
     kid: z.string().min(1),
-    alg: z.literal("ES256"),
+    alg: z.literal("RS256"),
     d: z.string().min(1),
   })
   .passthrough();
 
+// Staging only: anonymous visitors get short-lived, auction-scoped tokens without an account.
+// Production disables DEMO_MODE, so it neither mints nor trusts these tokens.
 export interface DemoSessionEnvironment {
-  AUTH_ISSUER: string;
-  AUTH_AUDIENCE: string;
+  DEMO_TOKEN_ISSUER: string;
+  DEMO_TOKEN_AUDIENCE: string;
   DEMO_AUTH_PRIVATE_JWK?: string;
 }
 
@@ -91,17 +93,17 @@ async function issueToken(
 
   try {
     if (!cachedSigningKey || cachedPrivateJwk !== privateJwk) {
-      cachedSigningKey = await importJWK(jwk, "ES256");
+      cachedSigningKey = await importJWK(jwk, "RS256");
       cachedPrivateJwk = privateJwk;
     }
 
     const signingKey = cachedSigningKey;
 
     return await new SignJWT({ role, auctionId })
-      .setProtectedHeader({ alg: "ES256", kid: jwk.kid })
+      .setProtectedHeader({ alg: "RS256", kid: jwk.kid })
       .setSubject(subject)
-      .setIssuer(env.AUTH_ISSUER)
-      .setAudience(env.AUTH_AUDIENCE)
+      .setIssuer(env.DEMO_TOKEN_ISSUER)
+      .setAudience(env.DEMO_TOKEN_AUDIENCE)
       .setIssuedAt()
       .setExpirationTime(expiresAt)
       .sign(signingKey);

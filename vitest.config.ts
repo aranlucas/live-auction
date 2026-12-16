@@ -1,9 +1,14 @@
+import { privateJwk } from "./test/helpers/auth";
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   resolve: { tsconfigPaths: true },
-  test: { include: ["test/**/*.test.ts"], exclude: ["test/production/**", "test/tooling/**"] },
+  test: {
+    setupFiles: ["test/helpers/sessions.ts"],
+    include: ["test/**/*.test.ts"],
+    exclude: ["test/production/**", "test/tooling/**"],
+  },
   plugins: [
     cloudflareTest({
       config: "./cloudflare.config.ts",
@@ -13,13 +18,32 @@ export default defineConfig({
         bindings: {
           ENVIRONMENT: "test",
           DEMO_MODE: "enabled",
-          AUTH_ISSUER: "https://auction.test",
-          AUTH_AUDIENCE: "live-auction-test",
-          AUTH_JWKS_URL: "",
-          AUTH_JWKS_JSON:
-            '{"keys":[{"kty":"EC","x":"IYqpUjFfCd9FMDnpzRlIx0tTSRpbI7m7-q-hdmbpOc8","y":"uP6hmtNlUIjz8wCDxZe0-T4gDJn7Oh7cZa_kYgKMlYU","crv":"P-256","kid":"test-key","alg":"ES256"}]}',
-          DEMO_AUTH_PRIVATE_JWK:
-            '{"kty":"EC","x":"IYqpUjFfCd9FMDnpzRlIx0tTSRpbI7m7-q-hdmbpOc8","y":"uP6hmtNlUIjz8wCDxZe0-T4gDJn7Oh7cZa_kYgKMlYU","crv":"P-256","d":"n-2hnjyEEPICbvTma4YoJeSnht8wo5zdkXFtTIv8-nQ","kid":"test-key","alg":"ES256"}',
+          AUCTION_SELLER_SUBS: "seller-1,seller-integration",
+          AUCTION_VIEWER_SUBS: "test-viewer,integration-viewer,socket-viewer,resume-viewer",
+          AUCTION_BIDDER_SUBS: [
+            "seller-1",
+            "retry-bidder",
+            "winner",
+            "late",
+            "bidder-limit",
+            "bidder-a",
+            "bidder-b",
+            "socket-bidder",
+            "resume-bidder",
+            "resume-bidder-2",
+            "late-bidder",
+            ...Array.from({ length: 100 }, (_, i) => `bidder-${i},burst-bidder-${i}`),
+          ].join(","),
+          DEMO_TOKEN_ISSUER: "https://demo.test",
+          DEMO_TOKEN_AUDIENCE: "demo",
+          DEMO_TOKEN_JWKS:
+            '{"keys":[{"kty":"RSA","n":"r1MQuBi1keNi9nBcwKtW8HOwK-CQtEDATw3bVj2JV42xBISgPvIUjIFQHfgBleW6YlauWEeBpReMxcw-ni0aCX2hGQHkyxCtHXM_hZn31jCBqfKj2-E29AK6ab1BpXqHkbs2uO8E0LdQdFCKVoDFSpCMrs_L7K0INi1ZeZbHzMibLlbQUv9jImAe_sXJ84BNMi66PrfeLe-yKMv5JuKJ5Z6t8Uv1ZzedMuPzyJ3jslezRrRiu8nJIBFs-i-ZDoTMgsqRH1Y0F9em0PJnANchuzh6iYT-IaxAfMtnCFNJHg0fBJmT5NCISlUoStnGqfkP3vJcG02hIkT6Cl1TjrvtlQ","e":"AQAB","kid":"test-key","alg":"RS256"}]}',
+          ACCOUNT_TOKEN_ISSUER: "https://auction.test",
+          ACCOUNT_TOKEN_AUDIENCE: "live-auction-test",
+          ACCOUNT_TOKEN_JWKS_URL: "",
+          ACCOUNT_TOKEN_JWKS:
+            '{"keys":[{"kty":"RSA","n":"r1MQuBi1keNi9nBcwKtW8HOwK-CQtEDATw3bVj2JV42xBISgPvIUjIFQHfgBleW6YlauWEeBpReMxcw-ni0aCX2hGQHkyxCtHXM_hZn31jCBqfKj2-E29AK6ab1BpXqHkbs2uO8E0LdQdFCKVoDFSpCMrs_L7K0INi1ZeZbHzMibLlbQUv9jImAe_sXJ84BNMi66PrfeLe-yKMv5JuKJ5Z6t8Uv1ZzedMuPzyJ3jslezRrRiu8nJIBFs-i-ZDoTMgsqRH1Y0F9em0PJnANchuzh6iYT-IaxAfMtnCFNJHg0fBJmT5NCISlUoStnGqfkP3vJcG02hIkT6Cl1TjrvtlQ","e":"AQAB","kid":"test-key","alg":"RS256"}]}',
+          DEMO_AUTH_PRIVATE_JWK: JSON.stringify(privateJwk),
         },
       },
     }),

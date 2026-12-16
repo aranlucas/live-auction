@@ -40,13 +40,16 @@ function response(
 const errorResponses = {
   400: response(operationFailureSchema, "Invalid request"),
   401: response(operationFailureSchema, "Missing or invalid access token"),
-  403: response(operationFailureSchema, "Insufficient role or auction ownership"),
+  403: response(
+    operationFailureSchema,
+    "Account is not a participant, or lacks the role or auction ownership",
+  ),
   404: response(operationFailureSchema, "Auction not found"),
   409: response(operationFailureSchema, "Auction state conflict"),
   413: response(operationFailureSchema, "Request body too large"),
   429: response(operationFailureSchema, "Rate limit exceeded"),
   500: response(operationFailureSchema, "Internal server error"),
-  503: response(operationFailureSchema, "Temporarily unavailable"),
+  503: response(operationFailureSchema, "Temporarily unavailable or sign-in not configured"),
 };
 
 export function registerOpenApi<Environment extends HonoEnvironment>(
@@ -57,7 +60,7 @@ export function registerOpenApi<Environment extends HonoEnvironment>(
     scheme: "bearer",
     bearerFormat: "JWT",
     description:
-      "JWT subject becomes actorId; the signed role claim determines seller, bidder, or viewer permissions.",
+      "An account token from the Gavel Live web app after shared-auth sign-in. Its subject (the shared-auth user ID) becomes actorId, and the deployment's AUCTION_SELLER_SUBS, AUCTION_BIDDER_SUBS and AUCTION_VIEWER_SUBS lists grant seller, bidder or viewer permissions. Demo-enabled environments also accept the auction-scoped demo tokens from /v1/demo-session.",
   });
 
   app.openAPIRegistry.registerPath({

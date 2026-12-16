@@ -1,3 +1,4 @@
+import { hostedLotConfig, withAccountCredentials } from "@/lib/account";
 import { describe, expect, it } from "vitest";
 import { defaultRoomConfig, restoreRoomConfig } from "@/lib/room-config";
 
@@ -54,4 +55,22 @@ describe("room configuration restoration", () => {
     expect(result.value.sellerToken).toBe("");
     expect(result.value.bidderToken).toBe("");
   });
+});
+
+it("keeps hosted credentials out of saved room settings and route-selected foreign APIs", () => {
+  const account = {
+    token: "test-token",
+    accountId: "shared-id",
+    apiOrigin: "https://api.example.test",
+  };
+
+  const room = hostedLotConfig(account);
+
+  expect(withAccountCredentials(room, account).viewerToken).toBe(account.token);
+  expect(JSON.stringify(room)).not.toContain(account.token);
+  expect(
+    withAccountCredentials({ ...room, apiBaseUrl: "https://api.example.test.other.test" }, account)
+      .viewerToken,
+  ).toBe("");
+  expect(withAccountCredentials(room).sellerToken).toBe("");
 });

@@ -210,6 +210,10 @@ beforeEach(() => {
     vi.fn((input: URL, init?: RequestInit) => {
       const url = new URL(input);
 
+      if (url.pathname === "/api/auth/get-session") {
+        return Promise.resolve(Response.json(null));
+      }
+
       if (url.pathname.endsWith("/history")) {
         return Promise.resolve(Response.json({ ok: true, auction: auction(7), events: [] }));
       }

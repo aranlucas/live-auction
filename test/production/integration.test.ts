@@ -15,7 +15,7 @@ import {
   readResultSchema,
   realtimeMessageSchema,
 } from "@/model";
-import { issueToken } from "../../scripts/auth-support";
+import { tokenFor } from "../helpers/auth";
 
 interface CheckResult {
   name: string;
@@ -74,18 +74,16 @@ const checks: CheckResult[] = [];
 
 let activeSocket: WebSocket | undefined;
 
-const authOptions = {
-  issuer: process.env.AUCTION_AUTH_ISSUER ?? "https://cloudflare-live-auction.example",
-  audience: process.env.AUCTION_AUTH_AUDIENCE ?? "cloudflare-live-auction",
-  privateJwkPath: process.env.AUCTION_AUTH_PRIVATE_JWK ?? ".auction-auth-private.jwk",
-};
+if (!["localhost", "127.0.0.1", "[::1]"].includes(baseUrl.hostname)) {
+  throw new Error("Run against the loopback e2e Worker only");
+}
 
-const defaultViewerToken = issueToken("integration-viewer", "viewer", authOptions);
+const defaultViewerToken = tokenFor("integration-viewer", "viewer");
 
 const sellerHeaders = async (key?: string): Promise<Record<string, string>> => {
   const headers: AuthHeaders = {
     "Content-Type": "application/json",
-    Authorization: `Bearer ${await issueToken("integration-seller", "seller", authOptions)}`,
+    Authorization: `Bearer ${await tokenFor("integration-seller", "seller")}`,
   };
 
   if (key) {
@@ -97,7 +95,7 @@ const sellerHeaders = async (key?: string): Promise<Record<string, string>> => {
 
 const bidderHeaders = async (bidderId: string, key: string): Promise<Record<string, string>> => ({
   "Content-Type": "application/json",
-  Authorization: `Bearer ${await issueToken(bidderId, "bidder", authOptions)}`,
+  Authorization: `Bearer ${await tokenFor(bidderId, "bidder")}`,
   "Idempotency-Key": key,
 });
 
