@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { defineConfig, defineService } from "e2e";
 import { web } from "@e2e-dev/web";
 
@@ -18,7 +20,17 @@ const worker = defineService({
         throw new Error("The local e2e Worker failed its health check");
       }
 
-      yield { api: new URL(url).origin };
+      const api = new URL(url).origin;
+
+      const { stdout } = await promisify(execFile)(
+        "pnpm",
+        ["test:integration", api, "--no-report"],
+        { signal },
+      );
+
+      process.stdout.write(stdout);
+
+      yield { api };
     } finally {
       await server.close();
     }

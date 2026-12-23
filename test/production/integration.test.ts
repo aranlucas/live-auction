@@ -46,7 +46,7 @@ const suppliedBaseUrl =
   cliArguments.find((argument) => !argument.startsWith("--")) ?? process.env.AUCTION_BASE_URL;
 
 if (!suppliedBaseUrl) {
-  throw new Error("Pass the deployed Worker URL or set AUCTION_BASE_URL");
+  throw new Error("Pass the loopback e2e Worker URL or set AUCTION_BASE_URL");
 }
 
 const reportArgument = cliArguments.find((argument) => argument.startsWith("--report="));
@@ -216,7 +216,7 @@ function webSocketMessages(socket: WebSocket) {
 
       return new Promise((resolve, reject) => {
         const timeout = setTimeout(
-          () => reject(new Error("Timed out waiting for production WebSocket message")),
+          () => reject(new Error("Timed out waiting for Worker WebSocket message")),
           timeoutMs,
         );
 

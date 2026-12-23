@@ -23,7 +23,7 @@
     "prepare": "husky",
     "test": "vitest run && vitest run --config vitest.tooling.config.ts && pnpm --filter gavel-live-web test",
     "test:e2e": "tsc -p e2e/tsconfig.json && e2e run",
-    "test:production": "tsx test/production/integration.test.ts",
+    "test:integration": "tsx test/production/integration.test.ts",
     "typecheck": "pnpm types && tsc --noEmit && tsc -p test/tsconfig.json --noEmit && tsc -p scripts/tsconfig.json --noEmit && tsc -p test/production/tsconfig.json --noEmit && tsc -p test/tooling/tsconfig.json --noEmit",
     "types": "cf workers types",
     "lint:anti-slop": "oxlint .",
