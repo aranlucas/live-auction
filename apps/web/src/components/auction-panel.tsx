@@ -89,7 +89,9 @@ function emptyAction(props: AuctionPanelProps) {
       label: "Create demo lot",
       pending: props.pendingAction === "create",
       disabled: !props.hasSellerToken || Boolean(props.pendingAction),
-      run: () => void props.onCreate(),
+      run: () => {
+        props.onCreate().catch(globalThis.reportError);
+      },
     };
   }
 
@@ -102,7 +104,9 @@ function emptyAction(props: AuctionPanelProps) {
       label: props.joiningDemo ? "Joining auction…" : "Join as a new bidder",
       pending: props.joiningDemo,
       disabled: props.joiningDemo,
-      run: () => void props.onJoinDemo(),
+      run: () => {
+        props.onJoinDemo().catch(globalThis.reportError);
+      },
     };
   }
 
@@ -126,7 +130,9 @@ function emptyAction(props: AuctionPanelProps) {
     label: props.launchingDemo ? "Starting your room…" : "Launch instant demo",
     pending: props.launchingDemo,
     disabled: props.launchingDemo,
-    run: () => void props.onLaunchDemo(),
+    run: () => {
+      props.onLaunchDemo().catch(globalThis.reportError);
+    },
   };
 }
 
@@ -246,7 +252,9 @@ function LoadedAuctionPanel({
         className="bid-button"
         type="button"
         disabled={!isLive || !hasBidderToken || Boolean(pendingAction)}
-        onClick={() => void onBid(nextMinimum)}
+        onClick={() => {
+          onBid(nextMinimum).catch(globalThis.reportError);
+        }}
       >
         {pendingAction === "bid" ? (
           <LoaderCircle className="spin" size={23} />
@@ -351,7 +359,9 @@ function SellerControls({
             className="secondary-button"
             type="button"
             disabled={!hasSellerToken || Boolean(pendingAction)}
-            onClick={() => void onCommand("start")}
+            onClick={() => {
+              onCommand("start").catch(globalThis.reportError);
+            }}
           >
             <Play size={17} /> Start lot
           </button>
@@ -365,7 +375,9 @@ function SellerControls({
               !hasSellerToken ||
               Boolean(pendingAction)
             }
-            onClick={() => void onCommand("close")}
+            onClick={() => {
+              onCommand("close").catch(globalThis.reportError);
+            }}
           >
             <Clock3 size={17} /> Close ended lot
           </button>
@@ -376,7 +388,9 @@ function SellerControls({
           disabled={
             !["DRAFT", "LIVE"].includes(auction.state) || !hasSellerToken || Boolean(pendingAction)
           }
-          onClick={() => void onCommand("cancel")}
+          onClick={() => {
+            onCommand("cancel").catch(globalThis.reportError);
+          }}
         >
           {pendingAction === "cancel" ? (
             <RotateCcw className="spin" size={17} />
