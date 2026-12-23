@@ -40,7 +40,9 @@ actor and key, so an exact retry returns the saved response with `replayed: true
 with different action data returns an error. Use a new unique key for a new action.
 
 The seller can close a live auction only after its server deadline; an early close returns
-`409 AUCTION_NOT_ENDED`. Alarms, reads, and bids also close overdue auctions. A new close key after
+`409 AUCTION_NOT_ENDED`. Alarms, reads, bids, and cancellation attempts also close overdue auctions.
+A seller can cancel a draft or a live lot before its deadline. A cancellation that closes an overdue
+lot preserves the winner and returns `409 AUCTION_ENDED`. A new close key after
 closure returns `ALREADY_CLOSED`; retry a successful close with its original key to replay it.
 
 A bid plus the auction's minimum increment must stay within JavaScript's safe-integer range
