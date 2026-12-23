@@ -677,6 +677,16 @@ export class Auction extends DurableObject<Env> {
         return { result: replay };
       }
 
+      if (row.state === "LIVE" && row.ends_at !== null && row.ends_at <= now) {
+        const closed = this.closeAtSync(now, "system", null);
+        await this.ctx.storage.deleteAlarm();
+
+        return {
+          result: failure(409, "AUCTION_ENDED", "The auction has ended"),
+          published: closed ?? undefined,
+        };
+      }
+
       if (row.state !== "DRAFT" && row.state !== "LIVE") {
         return {
           result: failure(409, "INVALID_STATE", "Only a draft or live auction can be cancelled"),

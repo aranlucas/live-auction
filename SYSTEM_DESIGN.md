@@ -659,7 +659,7 @@ a deployed result:
 | Typed event and API boundaries            | [`src/model.ts`](./src/model.ts), [`openapi.yaml`](./openapi.yaml)                                                                       |
 | Sharded recoverable WebSocket delivery    | [`src/fanout.ts`](./src/fanout.ts)                                                                                                       |
 | Contention, alarms, roles, and reconnects | [`test/auction.test.ts`](./test/auction.test.ts), [`test/durable-object.integration.test.ts`](./test/durable-object.integration.test.ts) |
-| Optional deployed integration check       | [`test/production/integration.test.ts`](./test/production/integration.test.ts); execution requires a deployment and matching credentials |
+| Loopback integration check                | [`test/production/integration.test.ts`](./test/production/integration.test.ts); runs with synthetic accounts in `pnpm test:e2e`          |
 
 The project does not prove real payment eligibility, video ingest, searchable catalogs, dynamic
 fanout shard assignment, support for 100,000 viewers, or transactional outbox delivery. Those are

@@ -99,6 +99,8 @@ class ScriptedSocket extends EventTarget {
 }
 
 interface PendingRead {
+  key: string | null;
+  reject: (error: Error) => void;
   signal: AbortSignal | null | undefined;
   resolve: (response: Response) => void;
 }
@@ -157,6 +159,17 @@ async function complete(read: PendingRead, value: AuctionView) {
     return Promise.resolve();
   });
   await flush();
+}
+
+function pendingResponse(init?: RequestInit) {
+  return new Promise<Response>((resolve, reject) => {
+    pending.push({
+      signal: init?.signal,
+      resolve,
+      reject,
+      key: new Headers(init?.headers).get("Idempotency-Key"),
+    });
+  });
 }
 
 function nextRead(): PendingRead {
@@ -219,9 +232,7 @@ beforeEach(() => {
       }
 
       // Intentionally allow replies after abort, to prove cancelled work cannot commit.
-      return new Promise<Response>((resolve) => {
-        pending.push({ signal: init?.signal, resolve });
-      });
+      return pendingResponse(init);
     }),
   );
   client = new QueryClient({
@@ -303,12 +314,7 @@ describe("useAuctionRoom snapshot ordering", () => {
 
     vi.mocked(fetch)
       .mockResolvedValueOnce(Response.json({ ok: true, auction: live }))
-      .mockImplementationOnce(
-        (_input, init) =>
-          new Promise<Response>((resolve) => {
-            pending.push({ signal: init?.signal, resolve });
-          }),
-      )
+      .mockImplementationOnce((_input, init) => pendingResponse(init))
       .mockImplementation(() =>
         Promise.resolve(Response.json({ ok: true, auction: closed, events: [close] })),
       );
@@ -449,8 +455,22 @@ describe("useAuctionRoom snapshot ordering", () => {
   });
 });
 
+async function retryLostBid(original: PendingRead) {
+  expect(original.key).toBeTruthy();
+  original.reject(new TypeError("Lost response"));
+  await act(async () => {
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+  });
+
+  const retry = nextRead();
+  expect(retry.key).toBe(original.key);
+  expect(container.querySelector(".bid-receipt")?.textContent).toBe("Bid pending · $71");
+
+  return retry;
+}
+
 describe("late bid replies", () => {
-  it.each(["accepted", "rejected"])(
+  it.each(["accepted", "rejected", "replayed"])(
     "keeps the winning bid and bidding closed after a delayed %s bid",
     async (outcome) => {
       client.setQueryData(
@@ -486,7 +506,17 @@ describe("late bid replies", () => {
 
         return Promise.resolve();
       });
-      const bid = nextRead();
+      let bid = nextRead();
+      const receipt = () => container.querySelector(".bid-receipt")?.textContent;
+      await vi.waitFor(async () => {
+        await flush();
+        expect(receipt()).toBe("Bid pending · $71");
+      });
+
+      if (outcome === "replayed") {
+        bid = await retryLostBid(bid);
+      }
+
       const previousToasts = toast.getHistory().length;
 
       const closed: AuctionView = {
@@ -500,14 +530,14 @@ describe("late bid replies", () => {
       await snapshot(socket, closed);
       expect(container.querySelector(".state-label")?.textContent).toBe("CLOSED");
 
-      if (outcome === "accepted") {
+      if (outcome !== "rejected") {
         const accepted = { ...auction(8), currentPriceCents: 7100, nextMinimumBidCents: 7200 };
 
         bid.resolve(
           Response.json({
             ok: true,
             auction: accepted,
-            replayed: false,
+            replayed: outcome === "replayed",
             event: {
               type: "bid.accepted",
               sequence: 8,
@@ -533,13 +563,21 @@ describe("late bid replies", () => {
         );
       }
 
-      await flush();
+      await vi.waitFor(async () => {
+        await flush();
+        expect(receipt()).toContain(outcome === "rejected" ? "Bid rejected" : "Bid accepted");
+      });
       expect(toast.getHistory().slice(previousToasts)).toMatchObject([
-        outcome === "accepted"
+        outcome !== "rejected"
           ? { type: "success", title: "bid.accepted" }
           : { type: "error", title: "BID_TOO_LOW: Outbid" },
       ]);
       expect(container.querySelector(".state-label")?.textContent).toBe("CLOSED");
+      expect(receipt()).toBe(
+        outcome === "rejected"
+          ? "Bid rejected · $71 · Outbid"
+          : "Bid accepted · $71 · Event #8 · Outbid",
+      );
       expect(container.querySelector(".current-price strong")?.textContent).toBe("$100");
       expect(container.querySelector(".current-price em")?.textContent).toBe("winner");
       expect(container.querySelector<HTMLButtonElement>(".bid-button")?.disabled).toBe(true);

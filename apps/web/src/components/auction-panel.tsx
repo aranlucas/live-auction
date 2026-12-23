@@ -26,6 +26,8 @@ interface AuctionPanelProps {
   launchingDemo: boolean;
   joiningDemo: boolean;
   pendingAction: string | null;
+  bidReceipt: string;
+  onRetryBid?: () => void;
   additionalBidderUrl?: string;
   onBid: (amountCents: number) => Promise<void>;
   onCreate: () => Promise<void>;
@@ -191,6 +193,8 @@ function LoadedAuctionPanel({
   hasSellerToken,
   hasBidderToken,
   pendingAction,
+  bidReceipt,
+  onRetryBid,
   additionalBidderUrl,
   onBid,
   onCommand,
@@ -251,7 +255,7 @@ function LoadedAuctionPanel({
       <button
         className="bid-button"
         type="button"
-        disabled={!isLive || !hasBidderToken || Boolean(pendingAction)}
+        disabled={!isLive || !hasBidderToken || Boolean(pendingAction ?? onRetryBid)}
         onClick={() => {
           onBid(nextMinimum).catch(globalThis.reportError);
         }}
@@ -263,6 +267,14 @@ function LoadedAuctionPanel({
         )}
         {isLive ? `Bid ${currency(nextMinimum, auction.currency)}` : "Bidding unavailable"}
       </button>
+      <div className="bid-receipt" role="status">
+        {bidReceipt}
+        {onRetryBid ? (
+          <button type="button" onClick={onRetryBid}>
+            Retry confirmation
+          </button>
+        ) : null}
+      </div>
       <div className="participant-actions">
         <div className="bidder-identity">
           <ShieldCheck size={14} />
@@ -309,7 +321,7 @@ function LoadedAuctionPanel({
         <button
           className="secondary-button"
           type="submit"
-          disabled={!isLive || !hasBidderToken || Boolean(pendingAction)}
+          disabled={!isLive || !hasBidderToken || Boolean(pendingAction ?? onRetryBid)}
         >
           Place bid
         </button>

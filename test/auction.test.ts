@@ -501,6 +501,37 @@ describe("live auction API", () => {
     });
   });
 
+  it("closes an overdue lot with its winner when the seller cancels before the alarm", async () => {
+    const id = "overdue-cancel";
+    await createAndStart(id);
+    const stub = exports.Auction.getByName(id);
+    const accepted = await stub.placeBid("alice", "winning-bid", 1_000);
+    assert.equal(accepted.ok, true);
+
+    await runInDurableObject(stub, async (_instance, state) => {
+      state.storage.sql.exec("UPDATE auction SET ends_at = ?", Date.now() - 1);
+      await state.storage.setAlarm(Date.now() + 60_000);
+    });
+
+    const response = await request(`/v1/auctions/${id}/cancel`, {
+      method: "POST",
+      headers: await sellerHeaders("late-cancel"),
+    });
+
+    expect(response.status).toBe(409);
+    expect(await readActionResult(response)).toMatchObject({ error: { code: "AUCTION_ENDED" } });
+    await runInDurableObject(stub, async (_instance, state) => {
+      expect(await state.storage.getAlarm()).toBeNull();
+    });
+
+    const history = await stub.getHistory(3, 100);
+    assert.equal(history.ok, true);
+    expect(history.auction).toMatchObject({ state: "CLOSED", winnerId: "alice" });
+    expect(history.events).toMatchObject([
+      { type: "auction.closed", payload: { winnerId: "alice", amountCents: 1_000 } },
+    ]);
+  });
+
   it("replays an accepted bid before lazily closing an overdue auction", async () => {
     const id = "late-idempotent-retry";
     await createAndStart(id);

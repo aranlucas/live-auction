@@ -1,17 +1,20 @@
 import assert from "node:assert/strict";
 import { expect } from "e2e";
-import { test } from "@e2e-dev/web";
+import type config from "../e2e.config";
+import { test as base } from "@e2e-dev/web";
 import { tokenFor } from "../test/helpers/auth";
 import { auctionActionResultSchema, historyResultSchema } from "../src/model";
 
-const api = "http://127.0.0.1:8787";
+const test = base.extend<object, object, typeof config>({});
 
 for (const blockedStorage of [false, true]) {
   test(`seller starts and bidder submits exact cents in EUR${blockedStorage ? " with blocked storage" : ""}`, async ({
     app,
     browser,
     screen,
+    services,
   }) => {
+    const { api } = services.worker;
     const auctionId = `e2e-${crypto.randomUUID()}`;
     const sellerToken = await tokenFor("e2e-seller", "seller", { auctionId });
     const bidderToken = await tokenFor("e2e-bidder", "bidder", { auctionId });
@@ -78,6 +81,7 @@ for (const blockedStorage of [false, true]) {
     await screen.getByLabel("Custom bid").fill("10.45");
     await screen.getByRole("button", "Place bid", { exact: true }).tap();
     await expect(browser.locator(".current-price strong")).toHaveText("€10.45");
+    await expect(browser.locator(".bid-receipt")).toHaveText("Bid accepted · €10.45 · Event #4");
     // Real Worker alarm/read closure: no clock mocks or external resources.
     await expect(browser.locator(".state-label")).toHaveText("CLOSED", { timeout: 60_000 });
     await expect(browser.locator(".activity-list")).toContainText("e2e-bidder won at €10.45");
