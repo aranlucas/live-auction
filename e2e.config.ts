@@ -1,7 +1,32 @@
-import type { E2EConfig } from "e2e";
+import { defineConfig, defineService } from "e2e";
 import { web } from "@e2e-dev/web";
 
-export default {
+const worker = defineService({
+  async *start({ signal }) {
+    const { createServer } = await import("vite");
+
+    const server = await createServer({
+      mode: "e2e",
+      server: { host: "127.0.0.1", port: 0 },
+    });
+
+    try {
+      await server.listen();
+      const url = server.resolvedUrls?.local[0];
+
+      if (!url || !(await fetch(new URL("/health", url), { signal })).ok) {
+        throw new Error("The local e2e Worker failed its health check");
+      }
+
+      yield { api: new URL(url).origin };
+    } finally {
+      await server.close();
+    }
+  },
+});
+
+export default defineConfig({
+  services: { worker },
   tests: "e2e/**/*.e2e.ts",
   targets: [
     {
@@ -33,4 +58,4 @@ export default {
   trace: "retain-on-failure",
   video: "retain-on-failure",
   reporters: ["list", "junit"],
-} satisfies E2EConfig;
+});

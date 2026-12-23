@@ -60,21 +60,9 @@ jobs:
         with:
           cache: true
           require-lockfile: true
-      - name: Typecheck browser harness
-        run: pnpm exec tsc -p e2e/tsconfig.json
-      - name: Start isolated Worker
-        run: |
-          mkdir -p .e2e/logs
-          pnpm exec vite --host 127.0.0.1 --port 8787 --strictPort --mode e2e > .e2e/logs/worker.log 2>&1 &
-          for attempt in $(seq 1 60); do
-            if curl --fail --silent http://127.0.0.1:8787/health; then exit 0; fi
-            sleep 1
-          done
-          cat .e2e/logs/worker.log
-          exit 1
       - name: Real browser to Worker journey
-        run: pnpm exec e2e run
-      - name: Upload browser and Worker evidence
+        run: pnpm test:e2e
+      - name: Upload browser evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
