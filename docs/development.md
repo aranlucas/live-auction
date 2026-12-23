@@ -33,7 +33,7 @@ Run the loopback Worker and browser suite below for synthetic accounts. Only the
 
 ## Checks and generated files
 
-Run `pnpm check` for the CI job that checks, tests, builds, and dry-runs deployments. For individual
+Run `pnpm check` for both CI jobs, including integration and browser tests. For individual
 checks, use the scripts in the root and web [package files](../package.json)
 ([web](../apps/web/package.json)).
 
@@ -56,7 +56,7 @@ Vitest starts and closes a local Vite preview, including cleanup after failed st
 signed-out SSR cases need no credentials or auction API. `GAVEL_RENDER_BASE_URL` can instead target
 an existing `127.0.0.1` preview; the suite leaves that server running.
 
-### Browser CI
+### Integration and browser tests
 
 On a fresh Linux machine, install Chromium and its system libraries once:
 
@@ -64,21 +64,11 @@ On a fresh Linux machine, install Chromium and its system libraries once:
 pnpm exec e2e-web install chromium --with-deps
 ```
 
-Start the isolated Worker in one terminal:
+Run `pnpm test:e2e` from the root. It typechecks the harness, starts an isolated Worker on a
+free loopback port, checks its health and runs `pnpm test:integration` with synthetic auctions.
+The runner installs its pinned Chromium headless shell on first use, starts the web client on
+`127.0.0.1:3000` and stops both servers after the tests. Leave port 3000 free.
 
-```sh
-pnpm exec vite --host 127.0.0.1 --port 8787 --strictPort --mode e2e
-```
-
-In another terminal, run the browser harness:
-
-```sh
-pnpm exec tsc -p e2e/tsconfig.json
-pnpm exec e2e run
-```
-
-The engine installs its pinned Chromium headless shell on first use and starts the web client.
-The CI matrix also checks four historical UI regressions. Use a fresh checkout per matrix entry
-when running the workflow locally, since each regression job replaces source files.
-
-Despite its historical name, `pnpm test:production -- http://127.0.0.1:8787 --no-report` now exercises the loopback e2e Worker only. It writes synthetic auctions. Omit `--no-report` to generate HTML.
+To run the API checks against an existing local e2e Worker, use
+`pnpm test:integration -- http://127.0.0.1:8787 --no-report` with its port. Omit `--no-report`
+to generate HTML.

@@ -26,3 +26,10 @@ Before hand-writing general-purpose code, use a well-maintained library: activel
 - Protect observable contracts so tests survive behavior-preserving refactors.
 - Distinguish temporary development scaffolding from checks worth maintaining.
 - Never delete or weaken a failing test just to make the suite pass.
+
+## Local verification
+
+After `pnpm install --frozen-lockfile`, run `pnpm check` (about two minutes with cached Chromium).
+It covers types, lint, formatting, OpenAPI drift, tests, builds, deploy dry runs and the loopback
+integration and browser suites. Leave port 3000 free. See [Linux setup](docs/development.md#integration-and-browser-tests).
+It does not deploy or verify hosted services or real accounts.
