@@ -505,6 +505,19 @@ button:disabled {
   transform: translateY(1px);
 }
 
+.bid-receipt:not(:empty) {
+  margin-top: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.bid-receipt button {
+  margin-left: 8px;
+  color: var(--yellow);
+  text-decoration: underline;
+}
+
 .participant-actions {
   display: flex;
   align-items: center;

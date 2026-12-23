@@ -81,6 +81,7 @@ for (const blockedStorage of [false, true]) {
     await screen.getByLabel("Custom bid").fill("10.45");
     await screen.getByRole("button", "Place bid", { exact: true }).tap();
     await expect(browser.locator(".current-price strong")).toHaveText("€10.45");
+    await expect(browser.locator(".bid-receipt")).toHaveText("Bid accepted · €10.45 · Event #4");
     // Real Worker alarm/read closure: no clock mocks or external resources.
     await expect(browser.locator(".state-label")).toHaveText("CLOSED", { timeout: 60_000 });
     await expect(browser.locator(".activity-list")).toContainText("e2e-bidder won at €10.45");

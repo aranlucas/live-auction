@@ -22,6 +22,7 @@ import { useAccount } from "#/hooks/use-account";
 import { useAuctionRoom } from "#/hooks/use-auction-room";
 import { hostedLotConfig, withAccountCredentials } from "#/lib/account";
 import {
+  AuctionApiError,
   command,
   createAuction,
   errorMessage,
@@ -30,7 +31,7 @@ import {
   requestDemoSession,
 } from "#/lib/auction-api";
 import { restoreRoomConfig, defaultRoomConfig, type TestRoomConfig } from "#/lib/room-config";
-import { tokenSubject } from "#/lib/format";
+import { currency, tokenSubject } from "#/lib/format";
 
 interface AuctionRoomPageProps {
   routeAuctionId?: string;
@@ -38,10 +39,16 @@ interface AuctionRoomPageProps {
   autoJoin?: boolean;
 }
 
-type RoomAction =
-  | { type: "create" }
-  | { type: "bid"; amountCents: number }
-  | { type: "command"; action: "start" | "close" | "cancel" };
+type RoomAction = { type: "create" } | { type: "command"; action: "start" | "close" | "cancel" };
+
+interface BidRequest {
+  amountCents: number;
+  key: string;
+}
+
+function isBidRejection(error: Error) {
+  return error instanceof AuctionApiError && error.status < 500 && error.code !== "HTTP_ERROR";
+}
 
 const storageKey = "gavel-live:test-room";
 
@@ -159,10 +166,6 @@ function AuctionRoom({
         return createAuction(roomConfig);
       }
 
-      if (action.type === "bid") {
-        return placeBid(roomConfig, action.amountCents);
-      }
-
       return command(roomConfig, action.action);
     },
     onSuccess: async (result) => {
@@ -172,6 +175,43 @@ function AuctionRoom({
     },
     onError: (error) => toast.error(errorMessage(error)),
   });
+
+  const bid = useMutation({
+    mutationKey: ["bid", roomConfig.apiBaseUrl, roomConfig.auctionId, roomConfig.bidderToken],
+    mutationFn: ({ amountCents, key }: BidRequest) => placeBid(roomConfig, amountCents, key),
+    retry: (failures, error) => failures === 0 && !isBidRejection(error),
+    retryDelay: 250,
+    onSuccess: (result) => {
+      if (result.ok) {
+        toast.success(result.event.type);
+        queryClient.invalidateQueries({ queryKey: ["auction"] }).catch(globalThis.reportError);
+        queryClient
+          .invalidateQueries({ queryKey: ["auction-history"] })
+          .catch(globalThis.reportError);
+      }
+    },
+    onError: (error) => toast.error(errorMessage(error)),
+  });
+
+  let bidReceipt = "";
+  const unconfirmed = bid.isError && !isBidRejection(bid.error);
+
+  if (bid.variables && room.auction) {
+    const amount = currency(bid.variables.amountCents, room.auction.currency);
+
+    if (bid.isPending || unconfirmed) {
+      bidReceipt = `Bid pending · ${amount}`;
+    } else if (bid.isError) {
+      bidReceipt = `Bid rejected · ${amount} · ${bid.error.message}`;
+    } else if (bid.data?.ok && bid.data.event.type === "bid.accepted") {
+      const { event, auction } = bid.data;
+      bidReceipt = `Bid accepted · ${currency(event.payload.amountCents, auction.currency)} · Event #${event.sequence}`;
+
+      if (room.auction.version > event.sequence && room.auction.leaderId !== event.actorId) {
+        bidReceipt += " · Outbid";
+      }
+    }
+  }
 
   const launchMutation = useMutation({
     mutationFn: async () => {
@@ -313,11 +353,13 @@ function AuctionRoom({
             )}
             launchingDemo={launchMutation.isPending}
             joiningDemo={joinMutation.isPending}
-            pendingAction={pendingAction}
+            pendingAction={bid.isPending ? "bid" : pendingAction}
+            bidReceipt={bidReceipt}
+            onRetryBid={unconfirmed ? () => bid.mutate(bid.variables) : undefined}
             additionalBidderUrl={additionalBidderUrl}
             onBid={async (amountCents) => {
               try {
-                await mutation.mutateAsync({ type: "bid", amountCents });
+                await bid.mutateAsync({ amountCents, key: `bid-${crypto.randomUUID()}` });
               } catch {
                 // The mutation's onError already reports the rejection to the bidder.
               }

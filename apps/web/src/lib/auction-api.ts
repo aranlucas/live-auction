@@ -186,12 +186,13 @@ export function command(
 export function placeBid(
   config: TestRoomConfig,
   amountCents: number,
+  idempotencyKey: string,
 ): Promise<AuctionActionResult> {
   return request(auctionActionResultSchema, endpoint(config, "/bids"), config.bidderToken, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "Idempotency-Key": `bid-${crypto.randomUUID()}`,
+      "Idempotency-Key": idempotencyKey,
     },
     body: JSON.stringify({ amountCents }),
   });
