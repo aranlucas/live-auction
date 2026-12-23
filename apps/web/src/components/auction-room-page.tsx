@@ -292,7 +292,12 @@ function AuctionRoom({
             <div className="error-banner" role="alert">
               <AlertTriangle size={18} />
               <span>{errorMessage(queryError)}</span>
-              <button type="button" onClick={() => void room.auctionQuery.refetch()}>
+              <button
+                type="button"
+                onClick={() => {
+                  room.auctionQuery.refetch().catch(globalThis.reportError);
+                }}
+              >
                 <RefreshCw size={15} /> Retry
               </button>
             </div>
