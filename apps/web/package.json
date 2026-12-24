@@ -6,7 +6,7 @@
     "#/*": "./src/*"
   },
   "scripts": {
-    "dev": "portless run --name live-auction vite dev",
+    "dev": "varlock run --inject vars -- portless run --name live-auction vite dev",
     "generate-routes": "tsr generate",
     "build": "vite build && pnpm typecheck",
     "lint": "pnpm types && oxlint --deny-warnings --type-aware src test vite.config.ts vitest.config.ts vitest.render.config.ts",
@@ -44,11 +44,13 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@varlock/infisical-plugin": "2.1.3",
     "@vitejs/plugin-react": "^6.4.0",
     "cf": "1.3.0",
     "happy-dom": "21.0.4",
     "miniflare": "5.20261217.1",
     "typescript": "^7.1.2",
+    "varlock": "1.26.0",
     "vite": "^8.4.5"
   }
 }

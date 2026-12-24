@@ -14,6 +14,8 @@ pnpm dev                        # https://api.live-auction.localhost
 pnpm --filter gavel-live-web dev # https://live-auction.localhost, in another terminal
 ```
 
+`pnpm --filter gavel-live-web dev` runs under `varlock run` (`apps/web/.env.schema`), which reads `BETTER_AUTH_SECRET`, `BETTER_AUTH_CLIENT_ID` and `BETTER_AUTH_CLIENT_SECRET` from the `/live-auction` folder of our Infisical (`dev` environment). Set `NO_INFISICAL=true` and supply the values in an ignored `.env.local` to work without it.
+
 Both use Portless, which may ask for permission to bind port 443 and trust a local certificate on first use. The client defaults to the offline staging API; select the local API under **Room setup → Advanced setup**.
 
 ## Check
