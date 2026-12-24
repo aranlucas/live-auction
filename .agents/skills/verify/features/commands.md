@@ -12,7 +12,7 @@ The web app checks amounts and hides buttons, so a broken server rule can look f
 
 ## How to get to it (user POV)
 
-Not visible in the web app. API clients call `/v1/auctions/<lot>`; see `docs/api.md`.
+Not visible in the web app. API clients call `/v1/auctions/<lot>`; see `openapi.yaml`.
 
 ## Driving it with curl
 
