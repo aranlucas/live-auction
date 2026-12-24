@@ -186,7 +186,9 @@ export function createAuth(config: AuthConfig, database: AuthEnvironment["DB"]) 
 
               const response = await fetch(DEFAULT_AUTH_SERVER_URL + "/api/auth/oauth2/userinfo", {
                 headers: { Authorization: "Bearer " + accessToken },
-                redirect: "error",
+                // Never send the access token on to a redirect. Workers rejects
+                // redirect: "error", so a 3xx comes back here and fails the ok check.
+                redirect: "manual",
                 signal: AbortSignal.timeout(10000),
               });
 
