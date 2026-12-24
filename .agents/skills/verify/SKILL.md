@@ -9,46 +9,54 @@ description: Verify Live Auction by running the API Worker and the web app local
 
 ## Launch
 
-Each run has its own empty state folder. Two runs can share a machine if each sets its own `WEB` and `API` ports first.
+Each run has its own state folder, portless proxy and names, so two runs can share a machine. Set all four `PORTLESS_*` variables, or this uses the proxy of the person whose machine it is.
 
 ```sh
-export WEB=${WEB:-http://127.0.0.1:3000} API=${API:-http://127.0.0.1:8791} VERIFY_STATE=$(mktemp -d)
-EVIDENCE=${VERIFY_EVIDENCE:-$(mktemp -d)}; mkdir -p $EVIDENCE; echo "evidence: $EVIDENCE"
+RUN=$(mktemp -d); EVIDENCE=${VERIFY_EVIDENCE:-$(mktemp -d)}; mkdir -p $EVIDENCE; echo "evidence: $EVIDENCE"
+export PORTLESS_STATE_DIR=$RUN/portless PORTLESS_HTTPS=0 PORTLESS_SYNC_HOSTS=0 VERIFY_STATE=$RUN/state
+export PORTLESS_PORT=$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')
 pnpm install --frozen-lockfile
 (cd apps/web && ../../node_modules/.bin/cf d1 migrations apply 00000000-0000-4000-8000-000000000001 --local --persist-to $VERIFY_STATE)
-api() { exec node_modules/.bin/vite -c test/verify/vite.config.ts; }
-web() { cd apps/web && exec node_modules/.bin/vite -c test/verify/vite.config.ts; }
-api > $EVIDENCE/api.log 2>&1 & API_PID=$!
-web > $EVIDENCE/web.log 2>&1 & WEB_PID=$!
-curl -s --retry 40 --retry-delay 1 --retry-connrefused $API/health; echo
-curl -s -o /dev/null -w '%{http_code}\n' --retry 40 --retry-delay 1 --retry-connrefused $WEB/
+PORTLESS=$PWD/node_modules/.bin/portless; portless() { $PORTLESS "$@"; }
+export WEB=$(portless get verify.live-auction --no-worktree) API=$(portless get api.verify.live-auction --no-worktree)
+api() { exec $PORTLESS run --no-worktree --name api.verify.live-auction vite -c test/verify/vite.config.ts; }
+web() { cd apps/web && exec $PORTLESS run --no-worktree --name verify.live-auction vite -c test/verify/vite.config.ts; }
+ready() { curl -sf -m 20 --retry 60 --retry-delay 1 --retry-all-errors "$@"; }
+api > $EVIDENCE/api.log 2>&1 < /dev/null & API_PID=$!
+ready $API/health; echo
+web > $EVIDENCE/web.log 2>&1 < /dev/null & WEB_PID=$!
+ready -o /dev/null -w '%{http_code}\n' $WEB/
 ```
 
-Ready when `doctor` passes, not when the ports answer.
+The first server starts the proxy, so wait for it before you start the second. `pnpm dev` also runs Vite through portless, but with the real shared auth.
+
+Ready when `doctor` passes, not when the servers answer.
 
 ## Doctor
 
 Read-only. Run it after launch, and again when a result looks odd.
 
 ```sh
+route() { portless list --json | jq -e --arg h $1.localhost --argjson p $2 'any(.routes[]; .hostname == $h and .pid == $p)' > /dev/null && echo "ok: $1 is ours" || echo "FAIL: $1, read $3"; }
 doctor() {
-  [ "$(lsof -nP -t -iTCP:${API##*:} -sTCP:LISTEN)" = "$API_PID" ] && echo "ok: API port is ours" || echo "FAIL: API port"
-  [ "$(lsof -nP -t -iTCP:${WEB##*:} -sTCP:LISTEN)" = "$WEB_PID" ] && echo "ok: web port is ours" || echo "FAIL: web port"
-  curl -s $API/health | grep -q '"environment":"verify"' && echo "ok: verify API" || echo "FAIL: not the verify API"
-  [ "$(curl -s $WEB/api/auth/get-session)" = null ] && echo "ok: sign-in is configured and migrated" || echo "FAIL: sign-in, read $EVIDENCE/web.log"
+  portless doctor > $EVIDENCE/portless.txt && echo "ok: proxy is ours" || echo "FAIL: proxy, read $EVIDENCE/portless.txt"
+  route api.verify.live-auction $API_PID $EVIDENCE/api.log
+  route verify.live-auction $WEB_PID $EVIDENCE/web.log
+  curl -s -m 20 $API/health | grep -q '"environment":"verify"' && echo "ok: verify API" || echo "FAIL: not the verify API"
+  [ "$(curl -s -m 20 $WEB/api/auth/get-session)" = null ] && echo "ok: sign-in is configured and migrated" || echo "FAIL: sign-in, read $EVIDENCE/web.log"
   echo "source: $(git rev-parse --short HEAD), $(git status --short | wc -l | tr -d ' ') uncommitted files"
 }
 doctor
 ```
 
-Vite serves the working tree, so the source line is the build under test. Stop at the first `FAIL`.
+Vite serves the working tree, so the source line is the build under test. Stop at the first `FAIL`. If the proxy fails, another process has the port: clean up and launch again.
 
 ## Drive
 
 Define these helpers, then follow the [feature files](features/README.md). Run the ones your change touches, or all of them before a release.
 
 ```sh
-pw() { (cd $EVIDENCE && npx -y @playwright/cli@latest -s=auction-${WEB##*:} "$@"); }
+pw() { (cd $EVIDENCE && npx -y @playwright/cli@latest -s=auction-$PORTLESS_PORT "$@"); }
 tap() { pw --raw click "getByRole('button', { name: '$1' })"; }
 fill() { pw --raw fill "getByLabel('$1', { exact: true })" "$2"; }
 # look: state | price and leader | bid receipt | connection, from the current tab
@@ -75,9 +83,12 @@ Everything goes to `$EVIDENCE`, outside the repository: both server logs, screen
 ## Clean up
 
 ```sh
-pw close; kill $API_PID $WEB_PID; wait $API_PID $WEB_PID
-rm -rf "${VERIFY_STATE:?}"
-lsof -nP -iTCP:${WEB##*:} -iTCP:${API##*:} -sTCP:LISTEN || echo "ports free"
+pw close
+kill $WEB_PID; wait $WEB_PID   # one at a time: servers that stop together can leave a route entry behind
+kill $API_PID; wait $API_PID
+portless list --json   # expect no routes
+portless proxy stop
+rm -rf "${RUN:?}"
 ls $EVIDENCE; echo "evidence kept: $EVIDENCE"
 ```
 

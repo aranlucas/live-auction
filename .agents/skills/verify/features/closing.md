@@ -30,8 +30,8 @@ as alice POST $LOT/start | tail -c 5; as bob POST $LOT/bids '{"amountCents":1025
 Restart the API with the lot live. The leader and deadline must not change, and the tab must reconnect:
 
 ```sh
-kill $API_PID; wait $API_PID; api >> $EVIDENCE/api.log 2>&1 & API_PID=$!
-curl -s -o /dev/null --retry 40 --retry-delay 1 --retry-connrefused $API/health; ends $LOT; doctor
+kill $API_PID; wait $API_PID; api >> $EVIDENCE/api.log 2>&1 < /dev/null & API_PID=$!
+ready -o /dev/null $API/health; ends $LOT; doctor
 ```
 
 Bid in the last 10 seconds. `endsAt` must grow by up to 10 seconds, once:
