@@ -142,6 +142,9 @@ export function readAuction(
   return request(readResultSchema, endpoint(config), token, { signal });
 }
 
+/** The API returns at most this many events per history read. */
+export const HISTORY_LIMIT = 100;
+
 export async function readHistory(
   config: TestRoomConfig,
   token: string,
@@ -149,12 +152,12 @@ export async function readHistory(
 ): Promise<HistoryResult> {
   const url = endpoint(config, "/history");
   url.searchParams.set("afterSequence", "0");
-  url.searchParams.set("limit", "100");
+  url.searchParams.set("limit", String(HISTORY_LIMIT));
 
   const result = await request(historyResultSchema, url, token, { signal });
 
-  if (result.ok && result.auction.version > 100) {
-    url.searchParams.set("afterSequence", String(result.auction.version - 100));
+  if (result.ok && result.auction.version > HISTORY_LIMIT) {
+    url.searchParams.set("afterSequence", String(result.auction.version - HISTORY_LIMIT));
 
     return request(historyResultSchema, url, token, { signal });
   }
