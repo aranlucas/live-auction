@@ -18,4 +18,4 @@
 - A screen alone is not proof. Also read the lot's `history` from the API.
 - A refused action needs two checks: the refusal, and the unchanged price or state.
 - Live updates must arrive without a reload. Do not reload before you look.
-- Account tokens last 15 minutes. Sign-in allows three attempts in 10 seconds, shared by all users here. `signin` waits; in the browser, wait 10 seconds after a 429.
+- Account tokens last 15 minutes. Sign-in allows three attempts in 10 seconds, shared by all users here. `signin` and `room` wait it out, so a 429 on `sign-in/social` in the console is expected.

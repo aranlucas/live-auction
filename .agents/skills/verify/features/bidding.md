@@ -57,7 +57,7 @@ pw --raw reload > /dev/null && look && pw screenshot --full-page --filename=live
 pw resize 390 844 > /dev/null && pw --raw eval '() => document.documentElement.scrollWidth <= innerWidth' && pw screenshot --full-page --filename=phone.png > /dev/null
 ```
 
-Check the saved events and the console. There must be exactly two `bid.accepted`, and no console errors:
+Check the saved events and the console. There must be exactly two `bid.accepted`, and no console errors except a possible sign-in 429:
 
 ```sh
 history() { as alice GET $1/history | sed 's/ [0-9]*$//' | jq -r '[.auction.state, .auction.winnerId, .auction.currentPriceCents, (.events[].type)] | join(" ")'; }

@@ -53,8 +53,8 @@ tap() { pw --raw click "getByRole('button', { name: '$1' })"; }
 fill() { pw --raw fill "getByLabel('$1', { exact: true })" "$2"; }
 # look: state | price and leader | bid receipt | connection, from the current tab
 look() { sleep 1; pw --raw eval '() => ["state-label", "current-price", "bid-receipt", "connection"].map(c => document.querySelector("." + c)?.innerText.replace(/\s+/g, " ")).join(" | ")'; }
-# room <user>: sign in from the page in the current tab, and wait for the live connection
-room() { pw --raw run-code 'async page => { await page.locator("body[data-hydrated=true]").waitFor() }' && tap 'Sign in' && pw --raw click "getByRole('link', { name: 'Sign in as $1' })" && pw --raw run-code 'async page => { await page.locator(".is-connected").waitFor() }'; }
+# room <user>: sign in from the lot page in the current tab, waiting out the rate limit
+room() { pw --raw run-code "async page => { await page.locator('body[data-hydrated=true]').waitFor(); const link = page.getByRole('link', { name: 'Sign in as $1' }); for (let i = 0; i < 5 && !(await link.isVisible()); i++) { await page.getByRole('button', { name: 'Sign in' }).click(); await link.waitFor({ timeout: 4000 }).catch(() => {}); } await link.click(); await page.locator('.is-connected').waitFor(); }"; }
 # signin <user>: the redirect flow with curl; cookies stay in the state folder. Retries wait out the rate limit
 signin() {
   J=$VERIFY_STATE/$1.jar
