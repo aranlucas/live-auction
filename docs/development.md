@@ -53,7 +53,8 @@ pnpm --filter gavel-live-web test:render
 ```
 
 Vitest starts and closes a local Vite preview, including cleanup after failed startup. The two
-signed-out SSR cases need no credentials or auction API. `GAVEL_RENDER_BASE_URL` can instead target
+signed-out SSR cases need no credentials or auction API. The sign-in cases run the same build in the
+Workers runtime with shared auth replaced at the network. `GAVEL_RENDER_BASE_URL` can instead target
 an existing `127.0.0.1` preview; the suite leaves that server running.
 
 ### Integration and browser tests

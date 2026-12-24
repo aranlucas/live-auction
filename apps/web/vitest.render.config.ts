@@ -3,7 +3,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     environment: "node",
-    include: ["test/render/render-smoke.test.ts"],
+    include: ["test/render/*.test.ts"],
     maxWorkers: 1,
     fileParallelism: false,
     hookTimeout: 30000,
