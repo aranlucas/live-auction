@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import { SignJWT, generateKeyPair, exportJWK, jwtVerify, createLocalJWKSet } from "jose";
 import { it, expect, vi, afterEach } from "vitest";
-import { authResponse } from "#/server/auth";
+import { authResponse, readAuthConfig } from "#/server/auth";
 
 const issuer = "https://auth.aranlucas.workers.dev/api/auth";
 const origin = "https://web.example.test";
@@ -198,3 +198,26 @@ it("fails closed before contacting discovery if Worker secrets are absent", asyn
   expect(response.status).toBe(503);
   expect(await response.text()).toContain("BETTER_AUTH_SECRET");
 });
+
+// Portless serves local apps at *.localhost. Any other plain HTTP origin could expose sessions.
+const configWithOrigin = (url: string) => () =>
+  readAuthConfig({
+    BETTER_AUTH_URL: url,
+    BETTER_AUTH_SECRET: crypto.randomUUID(),
+    BETTER_AUTH_CLIENT_ID: "client",
+    BETTER_AUTH_CLIENT_SECRET: "secret",
+    AUCTION_API_URL: "https://api.example.test",
+  });
+
+it("allows plain HTTP on a *.localhost origin", () => {
+  const url = "http://web.live-auction.localhost:4000";
+
+  expect(configWithOrigin(url)().baseURL).toBe(url);
+});
+
+it.each(["http://web.example.test", "http://localhost.example.test", "http://notlocalhost"])(
+  "refuses plain HTTP on %s",
+  (url) => {
+    expect(configWithOrigin(url)).toThrow("BETTER_AUTH_URL must use HTTPS");
+  },
+);

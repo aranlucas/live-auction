@@ -869,3 +869,22 @@ it.each(["expired", "relinked"])("denies a still-valid JWT for a %s session", as
   await env.AUTH_DB.prepare(change).bind("sid-seller-1").run();
   expect((await request("/v1/auctions/session-check", { headers })).status).toBe(401);
 });
+
+// An invalid token reads as UNAUTHENTICATED only once the key URL has been accepted.
+it.each([
+  ["http://web.live-auction.localhost:4000", "UNAUTHENTICATED"],
+  ["http://web.example.test", "AUTH_CONFIGURATION_ERROR"],
+  ["http://localhost.example.test", "AUTH_CONFIGURATION_ERROR"],
+])("signing keys from %s: %s", async (web, code) => {
+  const req = new Request("https://api.example.test", {
+    headers: { Authorization: "Bearer not-a-token" },
+  });
+
+  await expect(
+    authenticate(req, {
+      ACCOUNT_TOKEN_ISSUER: web,
+      ACCOUNT_TOKEN_AUDIENCE: "https://api.example.test",
+      ACCOUNT_TOKEN_JWKS_URL: `${web}/api/auth/jwks`,
+    }),
+  ).rejects.toMatchObject({ code });
+});
