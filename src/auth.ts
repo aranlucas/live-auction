@@ -380,7 +380,9 @@ function remoteVerifier(jwksUrl: string): JWTVerifyGetKey {
     );
   }
 
-  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  const loopback =
+    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ||
+    url.hostname.endsWith(".localhost");
 
   if (url.protocol !== "https:" && !(loopback && url.protocol === "http:")) {
     throw new AuthenticationError(

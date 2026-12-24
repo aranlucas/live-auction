@@ -74,7 +74,9 @@ function origin(name: string, value = ""): string {
     throw new AuthConfigurationError(`${name} must be an absolute URL`);
   }
 
-  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  const loopback =
+    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ||
+    url.hostname.endsWith(".localhost");
 
   if (url.protocol !== "https:" && !(loopback && url.protocol === "http:")) {
     throw new AuthConfigurationError(`${name} must use HTTPS`);

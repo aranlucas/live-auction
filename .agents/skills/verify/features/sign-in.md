@@ -69,5 +69,5 @@ The header must show **Sign in** again.
 
 ## Gotchas
 
-- Node accepts fetch options that the Workers runtime rejects. A green `apps/web/test/auth.test.ts` does not prove sign-in; this journey and `pnpm --filter gavel-live-web test:render` do.
+- Node accepts fetch options that the Workers runtime rejects. A green `apps/web/test/auth.test.ts` does not prove sign-in; this journey does. So does `pnpm --filter gavel-live-web test:render`, but it runs the last build: run `pnpm --filter gavel-live-web build` first, or it tests old code.
 - Editing `apps/web/test/verify/worker.ts` during a run makes new signing keys. Launch again.
