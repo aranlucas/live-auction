@@ -250,6 +250,84 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+const bidEvent = (sequence: number) => ({
+  type: "bid.accepted" as const,
+  sequence,
+  actorId: "bidder",
+  occurredAt: sequence,
+  payload: { bidId: `bid-${sequence}`, amountCents: sequence * 1000, extended: false, endsAt: 1 },
+});
+
+const push = async (socket: ScriptedSocket, sequence: number) => {
+  await act(() =>
+    Promise.resolve(
+      socket.receive({
+        type: "auction.event",
+        auction: auction(sequence),
+        event: bidEvent(sequence),
+        cursor: sequence,
+      }),
+    ),
+  );
+  await flush();
+};
+
+const sequences = () => room.events.map((event) => event.sequence);
+
+const history = (version: number) =>
+  Response.json({
+    ok: true,
+    auction: auction(version),
+    events: Array.from({ length: version }, (_, index) => bidEvent(index + 1)),
+  });
+
+// Serves history through `reply` and leaves every other read pending, as the default stub does.
+function serveHistory(reply: (init?: RequestInit) => Promise<Response>) {
+  const read = vi.fn(reply);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((input: URL, init?: RequestInit) =>
+      new URL(input).pathname.endsWith("/history") ? read(init) : pendingResponse(init),
+    ),
+  );
+
+  return read;
+}
+
+describe("useAuctionRoom live ledger", () => {
+  it("shows consecutive pushed bids without reading history again", async () => {
+    const read = serveHistory(() => Promise.resolve(history(3)));
+    const socket = await connect(3);
+    const before = read.mock.calls.length;
+    await push(socket, 4);
+    await push(socket, 5);
+    await push(socket, 5);
+    expect(sequences()).toEqual([1, 2, 3, 4, 5]);
+    expect(read.mock.calls.length).toBe(before);
+  });
+
+  it("reads history to fill the gap when a pushed bid skips a sequence", async () => {
+    let version = 3;
+    serveHistory(() => Promise.resolve(history(version)));
+    const socket = await connect(3);
+    version = 5;
+    await push(socket, 5);
+    expect(sequences()).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("keeps a pushed bid when an older history read finishes after it", async () => {
+    const read = serveHistory(() => Promise.resolve(history(3)));
+    const socket = await connect(3);
+    read.mockImplementation(pendingResponse);
+    const poll = room.historyQuery.refetch();
+    await push(socket, 4);
+    nextRead().resolve(history(3));
+    await act(() => poll);
+    await flush();
+    expect(sequences()).toEqual([1, 2, 3, 4]);
+  });
+});
+
 describe("useAuctionRoom snapshot ordering", () => {
   it("shows recent activity after the first hundred auction events", async () => {
     const latestEvent = {
