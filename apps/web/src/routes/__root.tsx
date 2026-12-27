@@ -24,7 +24,7 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       },
       {
         name: "description",
-        content: "A realtime Cloudflare Durable Object auction room built with TanStack Start.",
+        content: "Host a timed auction, place bids and follow the winning offer as it changes.",
       },
       {
         name: "theme-color",
@@ -38,7 +38,12 @@ export const Route = createRootRouteWithContext<RouterContext>()({
       },
       {
         rel: "icon",
-        href: "data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><text y=%2225%22 font-size=%2226%22>⚡</text></svg>",
+        type: "image/svg+xml",
+        href: "/favicon.svg",
+      },
+      {
+        rel: "apple-touch-icon",
+        href: "/apple-touch-icon.png",
       },
     ],
   }),

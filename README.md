@@ -4,6 +4,8 @@ Gavel Live is an original, Whatnot-inspired live-commerce auction demo. Sellers 
 
 The hosted demo is offline. Production is invite-only.
 
+![Red and gold bidding paddles around an auction gavel under the spotlights.](docs/images/cover.jpg)
+
 ## Run locally
 
 Requires Node.js 26 or later (see `.node-version`) and the pnpm version in the root `package.json`.
@@ -29,7 +31,7 @@ This includes `pnpm test:e2e`, which runs a loopback Worker and browser suite wi
 
 ## Deploy
 
-1. On [Account operator](https://auth.aranlucas.workers.dev/account/operator), create a confidential web client with authorization code, PKCE S256, HTTP Basic, scopes `openid profile email`, no post-logout URL, and callback `https://gavel-live-web.aranlucas.workers.dev/api/auth/callback/sidequest`.
+1. On [Account operator](https://auth.lucasarango.space/account/operator), create a confidential web client with authorization code, PKCE S256, HTTP Basic, scopes `openid profile email`, no post-logout URL, and callback `https://gavel-live-web.aranlucas.workers.dev/api/auth/callback/sidequest`.
 2. Create the D1 database `gavel-live-web-auth`, bound as `DB` on the web Worker and `AUTH_DB` on the production API Worker. Apply [0001_better_auth.sql](apps/web/migrations/0001_better_auth.sql) once.
 3. On `gavel-live-web`, set the secrets `BETTER_AUTH_CLIENT_ID`, `BETTER_AUTH_CLIENT_SECRET`, and a random `BETTER_AUTH_SECRET` (at least 32 characters).
 4. On `cloudflare-live-auction`, set `AUCTION_SELLER_SUBS`, `AUCTION_BIDDER_SUBS`, and `AUCTION_VIEWER_SUBS` to comma-separated shared user IDs, or a space for an empty list. Add each web origin to `WEB_ORIGINS`.
