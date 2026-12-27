@@ -30,10 +30,6 @@ export const authorizationHeaderSchema = z
   .string()
   .regex(/^Bearer [^\s]+$/, "must use a Bearer token");
 
-export const authenticatedHeadersSchema = z.object({
-  authorization: authorizationHeaderSchema,
-});
-
 export const commandHeadersSchema = z.object({
   authorization: authorizationHeaderSchema,
   "idempotency-key": idempotencyKeySchema,
@@ -59,17 +55,27 @@ export const createAuctionInputSchema = z
       });
     }
   })
-  .openapi("CreateAuctionInput");
+  .openapi("CreateAuctionInput", {
+    // The refinement above is invisible to the generator, so publish the same rule.
+    anyOf: [
+      {
+        properties: { antiSnipeWindowSeconds: { const: 0 }, extensionSeconds: { const: 0 } },
+      },
+      {
+        properties: { antiSnipeWindowSeconds: { minimum: 1 }, extensionSeconds: { minimum: 1 } },
+      },
+    ],
+  });
 
 export const bidInputSchema = z.strictObject({ amountCents: z.int().min(1) }).openapi("BidInput");
 
 export const historyQuerySchema = z.strictObject({
-  afterSequence: z.coerce.number().pipe(z.int().min(0)).default(0),
-  limit: z.coerce.number().pipe(z.int().min(1).max(100)).default(50),
+  afterSequence: z.coerce.number().int().min(0).default(0),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
 export const realtimeQuerySchema = z.strictObject({
-  afterSequence: z.coerce.number().pipe(z.int().min(0)).optional(),
+  afterSequence: z.coerce.number().int().min(0).optional(),
 });
 
 export const auctionViewSchema = z
@@ -152,14 +158,6 @@ export const auctionEventSchema = z
   ])
   .openapi("AuctionEvent");
 
-export const eventPayloadSchema = z.union([
-  eventPayloadSchemas["auction.created"],
-  eventPayloadSchemas["auction.started"],
-  eventPayloadSchemas["bid.accepted"],
-  eventPayloadSchemas["auction.cancelled"],
-  eventPayloadSchemas["auction.closed"],
-]);
-
 export const operationFailureSchema = z
   .strictObject({
     ok: z.literal(false),
@@ -225,16 +223,6 @@ export const realtimeEventMessageSchema = z.strictObject({
 export const realtimeMessageSchema = z
   .discriminatedUnion("type", [realtimeSnapshotMessageSchema, realtimeEventMessageSchema])
   .openapi("RealtimeMessage");
-
-export const realtimeBootstrapSuccessSchema = z.strictObject({
-  ok: z.literal(true),
-  message: realtimeSnapshotMessageSchema,
-});
-
-export const realtimeBootstrapResultSchema = z.discriminatedUnion("ok", [
-  realtimeBootstrapSuccessSchema,
-  operationFailureSchema,
-]);
 
 export const actorSchema = z.strictObject({
   expiresAt: z.int().positive(),
@@ -303,10 +291,6 @@ export type EventPayloadByType = {
 
 export type AuctionActionSuccess = z.infer<typeof auctionActionSuccessSchema>;
 
-export type ReadSuccess = z.infer<typeof readSuccessSchema>;
-
-export type HistorySuccess = z.infer<typeof historySuccessSchema>;
-
 export type OperationFailure = z.infer<typeof operationFailureSchema>;
 
 export type AuctionActionResult = z.infer<typeof auctionActionResultSchema>;
@@ -319,12 +303,10 @@ export type RealtimeMessage = z.infer<typeof realtimeMessageSchema>;
 
 export type RealtimeEventMessage = z.infer<typeof realtimeEventMessageSchema>;
 
-export type RealtimeBootstrapResult = z.infer<typeof realtimeBootstrapResultSchema>;
+export type RealtimeBootstrapResult =
+  | { ok: true; message: z.infer<typeof realtimeSnapshotMessageSchema> }
+  | OperationFailure;
 
 export type DemoSessionSuccess = z.infer<typeof demoSessionSuccessSchema>;
 
-export type DemoSessionResult = z.infer<typeof demoSessionResultSchema>;
-
 export type DemoBidderSessionSuccess = z.infer<typeof demoBidderSessionSuccessSchema>;
-
-export type DemoBidderSessionResult = z.infer<typeof demoBidderSessionResultSchema>;

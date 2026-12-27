@@ -1,14 +1,5 @@
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useHydrated, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
@@ -23,6 +14,7 @@ import { useAuctionRoom } from "#/hooks/use-auction-room";
 import { hostedLotConfig, withAccountCredentials } from "#/lib/account";
 import {
   AuctionApiError,
+  bestReadToken,
   command,
   createAuction,
   errorMessage,
@@ -58,14 +50,8 @@ const SetupDialog = lazy(() =>
   })),
 );
 
-const subscribeToHydration = () => () => {};
-
-const clientReady = () => true;
-
-const serverReady = () => false;
-
 export function AuctionRoomPage(props: AuctionRoomPageProps) {
-  const storageReady = useSyncExternalStore(subscribeToHydration, clientReady, serverReady);
+  const storageReady = useHydrated();
 
   return (
     <AuctionRoom
@@ -177,7 +163,8 @@ function AuctionRoom({
   });
 
   const bid = useMutation({
-    mutationKey: ["bid", roomConfig.apiBaseUrl, roomConfig.auctionId, roomConfig.bidderToken],
+    // The token is left out so a scheduled account-token refresh keeps the pending bid and receipt.
+    mutationKey: ["bid", roomConfig.apiBaseUrl, roomConfig.auctionId],
     mutationFn: ({ amountCents, key }: BidRequest) => placeBid(roomConfig, amountCents, key),
     retry: (failures, error) => failures === 0 && !isBidRejection(error),
     retryDelay: 250,
@@ -249,16 +236,6 @@ function AuctionRoom({
   const launchDemo = async () => {
     try {
       await launchMutation.mutateAsync();
-
-      return true;
-    } catch {
-      return false;
-    }
-  };
-
-  const joinDemo = async () => {
-    try {
-      await joinMutation.mutateAsync();
 
       return true;
     } catch {
@@ -348,9 +325,7 @@ function AuctionRoom({
             bidderLabel={tokenSubject(roomConfig.bidderToken)}
             hasSellerToken={Boolean(roomConfig.sellerToken)}
             hasBidderToken={Boolean(roomConfig.bidderToken)}
-            hasCredentials={Boolean(
-              roomConfig.viewerToken || roomConfig.bidderToken || roomConfig.sellerToken,
-            )}
+            hasCredentials={Boolean(bestReadToken(roomConfig))}
             launchingDemo={launchMutation.isPending}
             joiningDemo={joinMutation.isPending}
             pendingAction={bid.isPending ? "bid" : pendingAction}
@@ -370,7 +345,7 @@ function AuctionRoom({
             onCommand={async (action) => {
               await mutation.mutateAsync({ type: "command", action });
             }}
-            onJoinDemo={joinDemo}
+            onJoinDemo={() => joinMutation.mutate()}
             onLaunchDemo={launchDemo}
             onOpenSetup={() => setSetupOpen(true)}
             showJoinDemo={isDemoAuction && !roomConfig.bidderToken}

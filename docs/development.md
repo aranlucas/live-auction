@@ -1,35 +1,12 @@
 # Development guide
 
-Use Node.js 26 or later and the pnpm version declared in the root `package.json`. Install
-dependencies from the repository root so the pnpm workspace links the shared API model into the
-web app:
-
-```sh
-pnpm install
-```
-
-## Start the API and web app
-
-Run the API in one terminal:
-
-```sh
-pnpm dev
-```
-
-The API is available at `https://api.live-auction.localhost`. In a second terminal, start the
-browser client:
-
-```sh
-pnpm --filter gavel-live-web dev
-```
-
-The web app is available at `https://live-auction.localhost`. Both services use Portless; its first
-run may ask to bind port 443 and trust a local certificate. The client defaults to the staging API,
-which is offline. Use **Room setup → Advanced setup** to enter a different API URL and auction ID.
+Follow [Run locally](../README.md#run-locally) in the README to start the API and web app. Install
+dependencies from the repository root so the pnpm workspace links the shared API model into the web
+app.
 
 ## Create local test credentials
 
-Run the loopback Worker and browser suite below for synthetic accounts. Only the loopback development UI exposes test token fields. The web auth tests use in-memory SQLite and a local mock provider. Production setup is documented in [Deployment](deployment.md).
+Run the loopback Worker and browser suite below for synthetic accounts. Only the loopback development UI exposes test token fields. The web auth tests use in-memory SQLite and a local mock provider. Production setup is in the README [Deploy](../README.md#deploy) section.
 
 ## Checks and generated files
 

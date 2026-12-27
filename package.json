@@ -9,7 +9,7 @@
   },
   "scripts": {
     "auth:keygen": "tsx scripts/auth-keygen.ts",
-    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm openapi:check && pnpm test && pnpm --filter gavel-live-web build && pnpm --filter gavel-live-web test:render && pnpm --filter gavel-live-web exec cf deploy --prebuilt --dry-run --mode production && pnpm deploy:dry-run && pnpm test:e2e",
+    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm --filter gavel-live-web build && pnpm --filter gavel-live-web test:render && pnpm --filter gavel-live-web exec cf deploy --prebuilt --dry-run --mode production && pnpm deploy:dry-run && pnpm test:e2e",
     "build": "vite build",
     "deploy": "pnpm build && cf deploy --prebuilt --mode production",
     "deploy:dry-run": "pnpm build && cf deploy --prebuilt --dry-run --mode production && pnpm build --mode staging && cf deploy --prebuilt --dry-run --mode staging",
@@ -19,7 +19,6 @@
     "format:check": "oxfmt --config oxfmt.config.ts --check .",
     "lint": "pnpm types && oxlint --deny-warnings --type-aware src test scripts vitest.config.ts vite.config.ts && pnpm --filter gavel-live-web lint && pnpm lint:anti-slop",
     "openapi": "tsx scripts/openapi.ts",
-    "openapi:check": "vitest run --config vitest.tooling.config.ts test/tooling/openapi.test.ts",
     "prepare": "husky",
     "test": "vitest run && vitest run --config vitest.tooling.config.ts && pnpm --filter gavel-live-web test",
     "test:e2e": "tsc -p e2e/tsconfig.json && e2e run",

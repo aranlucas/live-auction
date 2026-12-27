@@ -37,10 +37,6 @@ function eventCopy(event: AuctionEvent, currencyCode: string) {
           : "Closed without a winning bid",
       };
   }
-
-  const exhaustiveCheck: never = event;
-
-  return exhaustiveCheck;
 }
 
 interface ActivityFeedProps {

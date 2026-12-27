@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { differenceInSeconds } from "date-fns";
 import { useForm } from "@tanstack/react-form";
 import {
@@ -14,7 +14,7 @@ import {
   XCircle,
 } from "lucide-react";
 import type { AuctionView } from "cloudflare-live-auction/model";
-import { currency } from "#/lib/format";
+import { currency, currencyDecimals } from "#/lib/format";
 
 interface AuctionPanelProps {
   auction: AuctionView | null;
@@ -32,7 +32,7 @@ interface AuctionPanelProps {
   onBid: (amountCents: number) => Promise<void>;
   onCreate: () => Promise<void>;
   onCommand: (action: "start" | "close" | "cancel") => Promise<void>;
-  onJoinDemo: () => Promise<boolean>;
+  onJoinDemo: () => void;
   onLaunchDemo: () => Promise<boolean>;
   onOpenSetup: () => void;
   showJoinDemo: boolean;
@@ -106,9 +106,7 @@ function emptyAction(props: AuctionPanelProps) {
       label: props.joiningDemo ? "Joining auction…" : "Join as a new bidder",
       pending: props.joiningDemo,
       disabled: props.joiningDemo,
-      run: () => {
-        props.onJoinDemo().catch(globalThis.reportError);
-      },
+      run: props.onJoinDemo,
     };
   }
 
@@ -204,10 +202,15 @@ function LoadedAuctionPanel({
   const nextMinimum = auction.nextMinimumBidCents ?? 10_000;
   const isLive = auction.state === "LIVE";
 
+  const decimals = currencyDecimals(auction.currency);
+  const scale = 10 ** decimals;
+  const minimumText = (nextMinimum / scale).toFixed(decimals);
+  const suggestedAmount = useRef(minimumText);
+
   const form = useForm({
-    defaultValues: { amount: (nextMinimum / 100).toFixed(2) },
+    defaultValues: { amount: minimumText },
     onSubmit: async ({ value }) => {
-      const cents = Math.round(Number(value.amount) * 100);
+      const cents = Math.round(Number(value.amount) * scale);
 
       if (Number.isFinite(cents) && cents >= nextMinimum) {
         await onBid(cents);
@@ -215,9 +218,18 @@ function LoadedAuctionPanel({
     },
   });
 
+  // Follow a rising minimum only while the field still holds the last suggestion or can no
+  // longer win. A custom amount the bidder typed stays, even when someone else bids meanwhile.
   useEffect(() => {
-    form.setFieldValue("amount", (nextMinimum / 100).toFixed(2));
-  }, [form, nextMinimum]);
+    const typed = form.getFieldValue("amount");
+    const cents = Math.round(Number(typed) * scale);
+
+    if (typed === suggestedAmount.current || !Number.isFinite(cents) || cents < nextMinimum) {
+      form.setFieldValue("amount", minimumText);
+    }
+
+    suggestedAmount.current = minimumText;
+  }, [form, minimumText, nextMinimum, scale]);
 
   return (
     <aside className="auction-panel" aria-labelledby="auction-title">
@@ -308,8 +320,8 @@ function LoadedAuctionPanel({
                 <CircleDollarSign size={17} />
                 <input
                   type="number"
-                  min={nextMinimum / 100}
-                  step="0.01"
+                  min={nextMinimum / scale}
+                  step={1 / scale}
                   value={field.state.value}
                   onBlur={field.handleBlur}
                   onChange={(event) => field.handleChange(event.target.value)}

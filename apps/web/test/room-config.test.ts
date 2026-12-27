@@ -1,6 +1,6 @@
-import { hostedLotConfig, withAccountCredentials } from "@/lib/account";
+import { hostedLotConfig, withAccountCredentials } from "#/lib/account";
 import { describe, expect, it } from "vitest";
-import { defaultRoomConfig, restoreRoomConfig } from "@/lib/room-config";
+import { defaultRoomConfig, restoreRoomConfig } from "#/lib/room-config";
 
 const stored = JSON.stringify({
   ...defaultRoomConfig,

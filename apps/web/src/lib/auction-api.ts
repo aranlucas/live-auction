@@ -41,23 +41,36 @@ export class AuctionApiError extends Error {
   }
 }
 
-async function readResponse<T>(response: Response, schema: z.ZodType<T>): Promise<T> {
-  if (response.ok) {
-    return schema.parse(await response.json());
-  }
+interface ApiResult {
+  ok: boolean;
+}
 
-  const failure = operationFailureSchema.safeParse(await response.json().catch(() => null));
+type Success<T> = Extract<T, { ok: true }>;
+
+/** Throws an AuctionApiError for any failure body or non-2xx response, so callers see successes only. */
+async function readResponse<T extends ApiResult>(
+  response: Response,
+  schema: z.ZodType<T>,
+): Promise<Success<T>> {
+  const body: unknown = await (response.ok ? response.json() : response.json().catch(() => null));
+  const failure = operationFailureSchema.safeParse(body);
 
   if (failure.success) {
-    const { code, message } = failure.data.error;
-    throw new AuctionApiError(response.status, code, message);
+    const { code, message, status } = failure.data.error;
+    throw new AuctionApiError(response.ok ? status : response.status, code, message);
   }
 
-  throw new AuctionApiError(
-    response.status,
-    "HTTP_ERROR",
-    `The auction API returned HTTP ${response.status}.`,
-  );
+  if (!response.ok) {
+    throw new AuctionApiError(
+      response.status,
+      "HTTP_ERROR",
+      `The auction API returned HTTP ${response.status}.`,
+    );
+  }
+
+  // SAFETY: every ok:false body matches operationFailureSchema, which is thrown above, so a body
+  // that parses as T here has ok: true.
+  return schema.parse(body) as Success<T>;
 }
 
 function endpoint(config: TestRoomConfig, path = ""): URL {
@@ -73,10 +86,6 @@ export async function requestDemoSession(apiBaseUrl: string): Promise<TestRoomCo
   });
 
   const result = await readResponse(response, demoSessionResultSchema);
-
-  if (!result.ok) {
-    throw new AuctionApiError(result.error.status, result.error.code, result.error.message);
-  }
 
   return {
     apiBaseUrl,
@@ -98,10 +107,6 @@ export async function requestDemoBidderSession(
 
   const result = await readResponse(response, demoBidderSessionResultSchema);
 
-  if (!result.ok) {
-    throw new AuctionApiError(result.error.status, result.error.code, result.error.message);
-  }
-
   return {
     apiBaseUrl,
     auctionId: result.auctionId,
@@ -111,27 +116,17 @@ export async function requestDemoBidderSession(
   };
 }
 
-async function request<T>(
+async function request<T extends ApiResult>(
   schema: z.ZodType<T>,
   url: URL,
   token: string,
   init?: RequestInit,
-): Promise<T> {
+): Promise<Success<T>> {
   const headers = new Headers(init?.headers);
   headers.set("Authorization", `Bearer ${token}`);
   const response = await fetch(url, { ...init, headers });
-  const result = await readResponse(response, schema);
-  const failure = operationFailureSchema.safeParse(result);
 
-  if (failure.success) {
-    throw new AuctionApiError(
-      failure.data.error.status,
-      failure.data.error.code,
-      failure.data.error.message,
-    );
-  }
-
-  return result;
+  return readResponse(response, schema);
 }
 
 export function readAuction(
@@ -156,7 +151,7 @@ export async function readHistory(
 
   const result = await request(historyResultSchema, url, token, { signal });
 
-  if (result.ok && result.auction.version > HISTORY_LIMIT) {
+  if (result.auction.version > HISTORY_LIMIT) {
     url.searchParams.set("afterSequence", String(result.auction.version - HISTORY_LIMIT));
 
     return request(historyResultSchema, url, token, { signal });
@@ -165,14 +160,11 @@ export async function readHistory(
   return result;
 }
 
-export function createAuction(
-  config: TestRoomConfig,
-  input: CreateAuctionInput = defaultAuctionInput,
-): Promise<AuctionActionResult> {
+export function createAuction(config: TestRoomConfig): Promise<AuctionActionResult> {
   return request(auctionActionResultSchema, endpoint(config), config.sellerToken, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(createAuctionInputSchema.parse(input)),
+    body: JSON.stringify(defaultAuctionInput),
   });
 }
 

@@ -18,10 +18,6 @@ function eventDetail(event: AuctionEvent, currencyCode: string): string {
         ? `winner=${event.payload.winnerId} amount=${currency(event.payload.amountCents, currencyCode)}`
         : "winner=null";
   }
-
-  const exhaustiveCheck: never = event;
-
-  return exhaustiveCheck;
 }
 
 interface EventLedgerProps {

@@ -11,40 +11,12 @@ import {
 } from "@/model";
 import { fanoutShard } from "@/realtime-topology";
 import { actorHeaders, websocketProtocols } from "@test/helpers/auth";
-
-const sellerHeaders = async (): Promise<Record<string, string>> => ({
-  "Content-Type": "application/json",
-  ...(await actorHeaders("seller-integration", "seller")),
-});
-
-const commandHeaders = async (
-  actorId: string,
-  role: "seller" | "bidder",
-  key: string,
-): Promise<Record<string, string>> => ({
-  "Content-Type": "application/json",
-  ...(await actorHeaders(actorId, role, key)),
-});
-
-async function request(path: string, init?: RequestInit): Promise<Response> {
-  const headers = new Headers(init?.headers);
-
-  if (
-    path.startsWith("/v1/auctions/") &&
-    !headers.has("Authorization") &&
-    !headers.has("Sec-WebSocket-Protocol")
-  ) {
-    const viewer = await actorHeaders("integration-viewer", "viewer");
-    headers.set("Authorization", viewer.Authorization);
-  }
-
-  return exports.default.fetch(new Request(`https://auction.test${path}`, { ...init, headers }));
-}
+import { request } from "@test/helpers/request";
 
 async function createDraft(id: string, title = "Integration camera"): Promise<Response> {
   return request(`/v1/auctions/${id}`, {
     method: "PUT",
-    headers: await sellerHeaders(),
+    headers: await actorHeaders("seller-integration", "seller"),
     body: JSON.stringify({
       title,
       currency: "USD",
@@ -62,7 +34,7 @@ async function createAndStart(id: string): Promise<void> {
 
   const started = await request(`/v1/auctions/${id}/start`, {
     method: "POST",
-    headers: await commandHeaders("seller-integration", "seller", `start-${id}`),
+    headers: await actorHeaders("seller-integration", "seller", `start-${id}`),
   });
 
   expect(started.status).toBe(200);
@@ -76,7 +48,7 @@ async function placeBid(
 ): Promise<Response> {
   return request(`/v1/auctions/${id}/bids`, {
     method: "POST",
-    headers: await commandHeaders(bidderId, "bidder", key),
+    headers: await actorHeaders(bidderId, "bidder", key),
     body: JSON.stringify({ amountCents }),
   });
 }
@@ -128,16 +100,12 @@ describe("Durable Object integration behavior", () => {
       await (await createDraft(id, "Different camera")).json(),
     );
 
-    expect(conflict.ok).toBe(false);
-
     assert.equal(conflict.ok, false);
     expect(conflict.error.code).toBe("AUCTION_ALREADY_EXISTS");
 
     const other = readResultSchema.parse(
       await (await request("/v1/auctions/create-replay-integration-other")).json(),
     );
-
-    expect(other.ok).toBe(false);
 
     assert.equal(other.ok, false);
     expect(other.error.code).toBe("AUCTION_NOT_FOUND");
@@ -152,8 +120,6 @@ describe("Durable Object integration behavior", () => {
     await evictDurableObject(exports.Auction.getByName(id));
 
     const state = readResultSchema.parse(await (await request(`/v1/auctions/${id}`)).json());
-    expect(state.ok).toBe(true);
-
     assert.equal(state.ok, true);
     expect(state.auction.currentPriceCents).toBe(1_100);
     expect(state.auction.leaderId).toBe("bidder-b");
@@ -162,8 +128,6 @@ describe("Durable Object integration behavior", () => {
     const history = historyResultSchema.parse(
       await (await request(`/v1/auctions/${id}/history`)).json(),
     );
-
-    expect(history.ok).toBe(true);
 
     assert.equal(history.ok, true);
     expect(history.events.map((event) => event.sequence)).toEqual([1, 2, 3, 4]);
@@ -183,11 +147,7 @@ describe("Durable Object integration behavior", () => {
     expect(response.status).toBe(101);
     expect(response.headers.get("Sec-WebSocket-Protocol")).toBe("auction.v1");
     const socket = response.webSocket;
-    expect(socket).not.toBeNull();
-
-    if (!socket) {
-      return;
-    }
+    assert.ok(socket);
 
     const snapshotMessage = nextSocketMessage(socket);
     socket.accept();
@@ -233,11 +193,7 @@ describe("Durable Object integration behavior", () => {
 
     expect(response.status).toBe(101);
     const socket = response.webSocket;
-    expect(socket).not.toBeNull();
-
-    if (!socket) {
-      return;
-    }
+    assert.ok(socket);
 
     const initial = nextSocketMessage(socket);
     socket.accept();
@@ -292,7 +248,7 @@ describe("Durable Object integration behavior", () => {
       await (
         await request(`/v1/auctions/${id}/cancel`, {
           method: "POST",
-          headers: await commandHeaders("seller-integration", "seller", "cancel-live"),
+          headers: await actorHeaders("seller-integration", "seller", "cancel-live"),
         })
       ).json(),
     );
@@ -303,8 +259,6 @@ describe("Durable Object integration behavior", () => {
     const late = auctionActionResultSchema.parse(
       await (await placeBid(id, "late-bidder", 1_000, "cancelled-late-bid")).json(),
     );
-
-    expect(late.ok).toBe(false);
 
     assert.equal(late.ok, false);
     expect(late.error.code).toBe("AUCTION_NOT_LIVE");

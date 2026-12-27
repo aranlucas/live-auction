@@ -10,9 +10,10 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { AuctionRoomPage } from "@/components/auction-room-page";
-import { useAuctionRoom } from "@/hooks/use-auction-room";
-import { type TestRoomConfig } from "@/lib/room-config";
+import { AuctionRoomPage } from "#/components/auction-room-page";
+import { useAuctionRoom } from "#/hooks/use-auction-room";
+import { authClient } from "#/lib/auth-client";
+import { type TestRoomConfig } from "#/lib/room-config";
 
 const roomConfig: TestRoomConfig = {
   apiBaseUrl: "https://auction.test",
@@ -103,6 +104,42 @@ interface PendingRead {
   reject: (error: Error) => void;
   signal: AbortSignal | null | undefined;
   resolve: (response: Response) => void;
+}
+
+// A signed-in visitor on the real Better Auth client. The token is an unsigned local fixture; the
+// page only decodes it, and its subject changes to replay the scheduled account-token refresh.
+let signedIn = false;
+let signOutStatus = 200;
+let accountTokenSubject = "token-1";
+
+const sessionBody = {
+  session: {
+    id: "session-1",
+    userId: "account",
+    token: "session-token",
+    expiresAt: "2999-01-01T00:00:00.000Z",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  },
+  user: {
+    id: "account",
+    name: "Test Bidder",
+    email: "bidder@example.test",
+    emailVerified: true,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  },
+};
+
+const encodeSegment = (value: Record<string, string>) =>
+  btoa(JSON.stringify(value)).replaceAll("=", "");
+
+function accountToken(subject: string): string {
+  return [
+    encodeSegment({ alg: "none" }),
+    encodeSegment({ sub: "account", aud: roomConfig.apiBaseUrl, jti: subject }),
+    "signature",
+  ].join(".");
 }
 
 let pending: PendingRead[];
@@ -214,6 +251,9 @@ function visibleAuction(): AuctionView | null {
 }
 
 beforeEach(() => {
+  signedIn = false;
+  signOutStatus = 200;
+  accountTokenSubject = "token-1";
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("WebSocket", ScriptedSocket);
   ScriptedSocket.instances = [];
@@ -221,10 +261,22 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn((input: URL, init?: RequestInit) => {
-      const url = new URL(input);
+      const url = new URL(input, "http://localhost:3000");
 
       if (url.pathname === "/api/auth/get-session") {
-        return Promise.resolve(Response.json(null));
+        return Promise.resolve(Response.json(signedIn ? sessionBody : null));
+      }
+
+      if (url.pathname === "/api/auth/token") {
+        return Promise.resolve(Response.json({ token: accountToken(accountTokenSubject) }));
+      }
+
+      if (url.pathname === "/api/auth/sign-out") {
+        return Promise.resolve(
+          signOutStatus === 200
+            ? Response.json({ success: true })
+            : Response.json({ message: "Too many sign-out attempts" }, { status: signOutStatus }),
+        );
       }
 
       if (url.pathname.endsWith("/history")) {
@@ -661,4 +713,170 @@ describe("late bid replies", () => {
       expect(container.querySelector<HTMLButtonElement>(".bid-button")?.disabled).toBe(true);
     },
   );
+});
+
+async function renderRoomPage(routeApiBaseUrl = roomConfig.apiBaseUrl) {
+  const page = createElement(AuctionRoomPage, {
+    routeAuctionId: roomConfig.auctionId,
+    routeApiBaseUrl,
+  });
+
+  const router = createRouter({
+    routeTree: createRootRoute({ component: () => page }),
+    history: createMemoryHistory(),
+  });
+
+  await router.load();
+
+  await act(() => {
+    root.render(
+      createElement(QueryClientProvider, { client }, createElement(RouterProvider, { router })),
+    );
+
+    return Promise.resolve();
+  });
+}
+
+const openSocket = () =>
+  act(() => {
+    latestSocket().open();
+
+    return Promise.resolve();
+  });
+
+function customBidInput(): HTMLInputElement {
+  const input = container.querySelector<HTMLInputElement>(".custom-bid input");
+
+  if (!input) {
+    throw new Error("Expected the custom bid field");
+  }
+
+  return input;
+}
+
+async function type(input: HTMLInputElement, value: string) {
+  await act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+
+    return Promise.resolve();
+  });
+}
+
+const withBidder = () =>
+  client.setQueryData(
+    ["room-config"],
+    JSON.stringify({ ...roomConfig, viewerToken: "", bidderToken: "test-bidder" }),
+  );
+
+describe("custom bid field", () => {
+  it("keeps an amount the bidder typed when someone else raises the minimum", async () => {
+    withBidder();
+    await renderRoomPage();
+    await complete(nextRead(), auction(7));
+    await openSocket();
+    expect(customBidInput().value).toBe("71.00");
+    await type(customBidInput(), "500");
+    await snapshot(latestSocket(), auction(8));
+    expect(container.querySelector(".minimum-line strong")?.textContent).toBe("$81");
+    expect(customBidInput().value).toBe("500");
+  });
+
+  it("follows the minimum while the field still holds the suggested amount", async () => {
+    withBidder();
+    await renderRoomPage();
+    await complete(nextRead(), auction(7));
+    await openSocket();
+    await snapshot(latestSocket(), auction(8));
+    expect(customBidInput().value).toBe("81.00");
+  });
+
+  it("raises a typed amount that the new minimum has overtaken", async () => {
+    withBidder();
+    await renderRoomPage();
+    await complete(nextRead(), auction(7));
+    await openSocket();
+    await type(customBidInput(), "72");
+    await snapshot(latestSocket(), auction(8));
+    expect(customBidInput().value).toBe("81.00");
+  });
+});
+
+// The Better Auth client caches the session between tests; this makes it read the stubbed one again.
+const reloadSession = () => authClient.$store.notify("$sessionSignal");
+
+describe("signed-in account", () => {
+  afterEach(async () => {
+    signedIn = false;
+    await act(() => {
+      reloadSession();
+
+      return Promise.resolve();
+    });
+  });
+
+  it("keeps the room, typed amount and unconfirmed bid receipt when the token refreshes", async () => {
+    signedIn = true;
+    reloadSession();
+    await renderRoomPage();
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+    await complete(nextRead(), auction(7));
+    await openSocket();
+    await act(() => {
+      container.querySelector<HTMLButtonElement>(".bid-button")?.click();
+
+      return Promise.resolve();
+    });
+    const bid = nextRead();
+    await type(customBidInput(), "700");
+    await vi.waitFor(async () => {
+      await flush();
+      expect(container.querySelector(".bid-receipt")?.textContent).toBe("Bid pending · $71");
+    });
+    // The bid is retried once automatically; losing both replies leaves it unconfirmed.
+    bid.reject(new TypeError("Lost response"));
+    await act(async () => {
+      await vi.waitFor(() => expect(pending).toHaveLength(1));
+    });
+    nextRead().reject(new TypeError("Lost response"));
+    await vi.waitFor(async () => {
+      await flush();
+      expect(container.querySelector(".bid-receipt")?.textContent).toContain("Retry confirmation");
+    });
+
+    accountTokenSubject = "token-2";
+    await act(() => client.refetchQueries({ queryKey: ["account-token"] }));
+    await flush();
+
+    expect(container.querySelector("#auction-title")?.textContent).toBe("Camera");
+    expect(customBidInput().value).toBe("700");
+    expect(container.querySelector(".bid-receipt")?.textContent).toContain("Retry confirmation");
+  });
+
+  it("tells the user when sign-out fails and keeps them signed in", async () => {
+    signedIn = true;
+    signOutStatus = 429;
+    reloadSession();
+    await renderRoomPage();
+    await flush();
+
+    const signOut = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent.includes("Sign out"),
+    );
+
+    expect(signOut).toBeDefined();
+
+    const previousToasts = toast.getHistory().length;
+    await act(() => {
+      signOut?.click();
+
+      return Promise.resolve();
+    });
+    await vi.waitFor(() =>
+      expect(toast.getHistory().slice(previousToasts)).toMatchObject([
+        { type: "error", title: "Too many sign-out attempts" },
+      ]),
+    );
+    expect(container.textContent).toContain("Sign out");
+  });
 });

@@ -1,5 +1,4 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
-import type { Env as HonoEnvironment } from "hono";
 import type { ZodType } from "zod";
 import {
   auctionParamsSchema,
@@ -19,23 +18,10 @@ import {
 } from "./model";
 import { AUCTION_SUBPROTOCOL, AUTH_SUBPROTOCOL_PREFIX } from "./realtime-protocol";
 
-const jsonContent = (schema: ZodType) => ({
-  "application/json": { schema },
+const response = (schema: ZodType, description: string) => ({
+  description,
+  content: { "application/json": { schema } },
 });
-
-function response(
-  schema:
-    | typeof auctionActionSuccessSchema
-    | typeof readSuccessSchema
-    | typeof historySuccessSchema
-    | typeof operationFailureSchema
-    | typeof healthSchema
-    | typeof demoSessionSuccessSchema
-    | typeof demoBidderSessionSuccessSchema,
-  description = "Response",
-) {
-  return { description, content: jsonContent(schema) };
-}
 
 const errorResponses = {
   400: response(operationFailureSchema, "Invalid request"),
@@ -52,9 +38,8 @@ const errorResponses = {
   503: response(operationFailureSchema, "Temporarily unavailable or sign-in not configured"),
 };
 
-export function registerOpenApi<Environment extends HonoEnvironment>(
-  app: OpenAPIHono<Environment>,
-): void {
+export function buildOpenApiDocument() {
+  const app = new OpenAPIHono();
   app.openAPIRegistry.registerComponent("securitySchemes", "bearerAuth", {
     type: "http",
     scheme: "bearer",
@@ -108,6 +93,7 @@ export function registerOpenApi<Environment extends HonoEnvironment>(
     request: {
       params: auctionParamsSchema,
       body: {
+        required: true,
         content: { "application/json": { schema: createAuctionInputSchema } },
       },
     },
@@ -168,7 +154,7 @@ export function registerOpenApi<Environment extends HonoEnvironment>(
     request: {
       params: auctionParamsSchema,
       headers: commandHeadersSchema,
-      body: { content: { "application/json": { schema: bidInputSchema } } },
+      body: { required: true, content: { "application/json": { schema: bidInputSchema } } },
     },
     responses: {
       200: response(auctionActionSuccessSchema, "Bid accepted or replayed"),
@@ -191,13 +177,8 @@ export function registerOpenApi<Environment extends HonoEnvironment>(
       ...errorResponses,
     },
   });
-}
 
-export function buildOpenApiDocument() {
-  const registry = new OpenAPIHono();
-  registerOpenApi(registry);
-
-  return registry.getOpenAPI31Document({
+  return app.getOpenAPI31Document({
     openapi: "3.1.0",
     info: {
       title: "Cloudflare Live Auction API",
