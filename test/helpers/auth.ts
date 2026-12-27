@@ -1,4 +1,8 @@
-type AuthHeaders = { Authorization: string; "Idempotency-Key"?: string };
+type AuthHeaders = {
+  Authorization: string;
+  "Content-Type": string;
+  "Idempotency-Key"?: string;
+};
 
 import { importJWK, SignJWT } from "jose";
 
@@ -30,20 +34,14 @@ export async function tokenFor(
 ): Promise<string> {
   const key = await importJWK(privateJwk, "RS256");
 
-  const token = new SignJWT({ sid: "sid-" + subject, role, auctionId: overrides?.auctionId })
+  return new SignJWT({ sid: "sid-" + subject, role, auctionId: overrides?.auctionId })
     .setProtectedHeader({ alg: "RS256", kid: privateJwk.kid })
     .setSubject(subject)
     .setIssuer(overrides?.issuer ?? "https://auction.test")
     .setAudience("live-auction-test")
-    .setIssuedAt();
-
-  if (overrides?.expiresAt !== undefined) {
-    token.setExpirationTime(overrides.expiresAt);
-  } else {
-    token.setExpirationTime("15m");
-  }
-
-  return token.sign(key);
+    .setIssuedAt()
+    .setExpirationTime(overrides?.expiresAt ?? "15m")
+    .sign(key);
 }
 
 export async function actorHeaders(
@@ -53,6 +51,7 @@ export async function actorHeaders(
 ): Promise<Record<string, string>> {
   const headers: AuthHeaders = {
     Authorization: `Bearer ${await tokenFor(subject, role)}`,
+    "Content-Type": "application/json",
   };
 
   if (idempotencyKey) {

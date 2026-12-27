@@ -7,8 +7,6 @@ import { genericOAuth } from "better-auth/plugins/generic-oauth";
 import { jwt } from "better-auth/plugins/jwt";
 import { AUTH_PROVIDER } from "#/lib/account";
 
-export { AUTH_PROVIDER };
-
 export const DEFAULT_AUTH_SERVER_URL = "https://auth.aranlucas.workers.dev";
 
 export interface AuthEnvironment {
@@ -83,10 +81,6 @@ function origin(name: string, value = ""): string {
   }
 
   return url.origin;
-}
-
-export function discoveryUrl(serverURL: string): string {
-  return `${serverURL}/api/auth/.well-known/openid-configuration`;
 }
 
 interface AccountLink {
@@ -165,7 +159,7 @@ export function createAuth(config: AuthConfig, database: AuthEnvironment["DB"]) 
             clientSecret: config.clientSecret,
             // Clients made with Create client on the operator page default to client_secret_basic.
             authentication: "basic",
-            discoveryUrl: discoveryUrl(DEFAULT_AUTH_SERVER_URL),
+            discoveryUrl: `${DEFAULT_AUTH_SERVER_URL}/api/auth/.well-known/openid-configuration`,
             // Better Auth verifies the signature, audience and nonce against discovery first.
             // Independently constrain the verified identity to our issuer and signing algorithm.
             getUserInfo: async ({ accessToken, idToken, scopes }) => {

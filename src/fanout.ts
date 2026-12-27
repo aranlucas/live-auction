@@ -139,10 +139,6 @@ export class AuctionFanout extends DurableObject<Env> {
   }
 
   async fetch(request: Request): Promise<Response> {
-    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
-      return new Response("Expected a WebSocket upgrade", { status: 426 });
-    }
-
     if (this.ctx.getWebSockets().length >= MAX_CONNECTIONS_PER_SHARD) {
       return Response.json(
         {

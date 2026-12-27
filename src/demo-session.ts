@@ -107,11 +107,7 @@ async function issueToken(
       .setIssuedAt()
       .setExpirationTime(expiresAt)
       .sign(signingKey);
-  } catch (error) {
-    if (error instanceof DemoSessionConfigurationError) {
-      throw error;
-    }
-
+  } catch {
     throw new DemoSessionConfigurationError("Demo session signing is not configured correctly");
   }
 }

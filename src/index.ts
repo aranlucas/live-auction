@@ -1,7 +1,7 @@
 import { exports } from "cloudflare:workers";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { zValidator } from "@hono/zod-validator";
-import type { Context } from "hono";
+import type { Context, ValidationTargets } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { createMiddleware } from "hono/factory";
@@ -30,7 +30,7 @@ import {
   AUTH_SUBPROTOCOL_PREFIX,
   parseWebSocketProtocols,
 } from "./realtime-protocol";
-import { buildOpenApiDocument, registerOpenApi } from "./openapi";
+import { buildOpenApiDocument } from "./openapi";
 
 export { Auction } from "./auction";
 
@@ -63,9 +63,7 @@ const jsonContentHeadersSchema = z.object({
   "content-type": z.string().regex(/^application\/json(?:\s*;.*)?$/i),
 });
 
-const bidCommandHeadersSchema = commandHeadersSchema.extend({
-  "content-type": z.string().regex(/^application\/json(?:\s*;.*)?$/i),
-});
+const bidCommandHeadersSchema = commandHeadersSchema.extend(jsonContentHeadersSchema.shape);
 
 const websocketHeadersSchema = z
   .object({
@@ -92,59 +90,36 @@ const websocketHeadersSchema = z
     }
   });
 
-const auctionParams = zValidator("param", auctionParamsSchema, (result) => {
-  if (!result.success) {
-    throw new HttpError(400, "INVALID_AUCTION_ID", formatValidationError(result.error));
-  }
-});
+function validate<Target extends keyof ValidationTargets, Schema extends z.ZodType>(
+  target: Target,
+  schema: Schema,
+  code: string,
+  status = 400,
+) {
+  return zValidator(target, schema, (result) => {
+    if (!result.success) {
+      throw new HttpError(status, code, formatValidationError(result.error));
+    }
+  });
+}
 
-const historyQuery = zValidator("query", historyQuerySchema, (result) => {
-  if (!result.success) {
-    throw new HttpError(400, "INVALID_QUERY", formatValidationError(result.error));
-  }
-});
+const auctionParams = validate("param", auctionParamsSchema, "INVALID_AUCTION_ID");
 
-const realtimeQuery = zValidator("query", realtimeQuerySchema, (result) => {
-  if (!result.success) {
-    throw new HttpError(400, "INVALID_QUERY", formatValidationError(result.error));
-  }
-});
+const historyQuery = validate("query", historyQuerySchema, "INVALID_QUERY");
 
-const jsonContentHeaders = zValidator("header", jsonContentHeadersSchema, (result) => {
-  if (!result.success) {
-    throw new HttpError(400, "INVALID_CONTENT_TYPE", formatValidationError(result.error));
-  }
-});
+const realtimeQuery = validate("query", realtimeQuerySchema, "INVALID_QUERY");
 
-const createAuctionBody = zValidator("json", createAuctionInputSchema, (result) => {
-  if (!result.success) {
-    throw new HttpError(400, "INVALID_BODY", formatValidationError(result.error));
-  }
-});
+const jsonContentHeaders = validate("header", jsonContentHeadersSchema, "INVALID_CONTENT_TYPE");
 
-const bidBody = zValidator("json", bidInputSchema, (result) => {
-  if (!result.success) {
-    throw new HttpError(400, "INVALID_BODY", formatValidationError(result.error));
-  }
-});
+const createAuctionBody = validate("json", createAuctionInputSchema, "INVALID_BODY");
 
-const sellerCommandHeaders = zValidator("header", commandHeadersSchema, (result) => {
-  if (!result.success) {
-    throw new HttpError(400, "INVALID_COMMAND_HEADERS", formatValidationError(result.error));
-  }
-});
+const bidBody = validate("json", bidInputSchema, "INVALID_BODY");
 
-const bidderCommandHeaders = zValidator("header", bidCommandHeadersSchema, (result) => {
-  if (!result.success) {
-    throw new HttpError(400, "INVALID_COMMAND_HEADERS", formatValidationError(result.error));
-  }
-});
+const sellerCommandHeaders = validate("header", commandHeadersSchema, "INVALID_COMMAND_HEADERS");
 
-const websocketHeaders = zValidator("header", websocketHeadersSchema, (result) => {
-  if (!result.success) {
-    throw new HttpError(426, "UPGRADE_REQUIRED", formatValidationError(result.error));
-  }
-});
+const bidderCommandHeaders = validate("header", bidCommandHeadersSchema, "INVALID_COMMAND_HEADERS");
+
+const websocketHeaders = validate("header", websocketHeadersSchema, "UPGRADE_REQUIRED", 426);
 
 const authenticationStatus = {
   UNAUTHENTICATED: 401,
@@ -153,34 +128,23 @@ const authenticationStatus = {
 } as const satisfies Record<AuthenticationError["code"], number>;
 
 const authenticatedActor = createMiddleware<AppEnvironment>(async (context, next) => {
-  try {
-    context.set("actor", await authenticate(context.req.raw, context.env));
-  } catch (error) {
-    if (error instanceof AuthenticationError) {
-      throw new HttpError(authenticationStatus[error.code], error.code, error.message);
+  context.set("actor", await authenticate(context.req.raw, context.env));
+
+  await next();
+});
+
+const requireRole = (role: "seller" | "bidder") =>
+  createMiddleware<AppEnvironment>(async (context, next) => {
+    if (!context.get("actor").roles.includes(role)) {
+      throw new HttpError(403, "FORBIDDEN", `This operation requires the ${role} role`);
     }
 
-    throw error;
-  }
+    await next();
+  });
 
-  await next();
-});
+const sellerActor = requireRole("seller");
 
-const sellerActor = createMiddleware<AppEnvironment>(async (context, next) => {
-  if (!context.get("actor").roles.includes("seller")) {
-    throw new HttpError(403, "FORBIDDEN", "This operation requires the seller role");
-  }
-
-  await next();
-});
-
-const bidderActor = createMiddleware<AppEnvironment>(async (context, next) => {
-  if (!context.get("actor").roles.includes("bidder")) {
-    throw new HttpError(403, "FORBIDDEN", "This operation requires the bidder role");
-  }
-
-  await next();
-});
+const bidderActor = requireRole("bidder");
 
 const auctionRateLimit = createMiddleware<AppEnvironment>(async (context, next) => {
   const actor = context.get("actor");
@@ -212,8 +176,6 @@ const auctionScope = createMiddleware<AppEnvironment>(async (context, next) => {
 // The explicit annotation breaks a type cycle: cloudflare.config.ts infers Env from this
 // module's exports, and AppEnvironment depends on Env.
 const app: OpenAPIHono<AppEnvironment> = new OpenAPIHono<AppEnvironment>({ strict: false });
-
-registerOpenApi(app);
 
 app.use("*", async (context, next) => {
   const suppliedRequestId = requestIdSchema.safeParse(context.req.header("X-Request-Id"));
@@ -294,15 +256,7 @@ app.post("/v1/demo-session", async (context) => {
     return jsonFailure(429, "RATE_LIMITED", "Too many demo sessions; retry after the rate window");
   }
 
-  try {
-    return json(await createDemoSession(context.env), 201);
-  } catch (error) {
-    if (error instanceof DemoSessionConfigurationError) {
-      throw new HttpError(503, "DEMO_CONFIGURATION_ERROR", error.message);
-    }
-
-    throw error;
-  }
+  return json(await createDemoSession(context.env), 201);
 });
 
 app.post("/v1/demo-session/:auctionId/bidder", auctionParams, async (context) => {
@@ -337,15 +291,7 @@ app.post("/v1/demo-session/:auctionId/bidder", auctionParams, async (context) =>
     return jsonFailure(409, "DEMO_AUCTION_NOT_LIVE", "This demo auction is not live");
   }
 
-  try {
-    return json(await createDemoBidderSession(context.env, auctionId), 201);
-  } catch (error) {
-    if (error instanceof DemoSessionConfigurationError) {
-      throw new HttpError(503, "DEMO_CONFIGURATION_ERROR", error.message);
-    }
-
-    throw error;
-  }
+  return json(await createDemoBidderSession(context.env, auctionId), 201);
 });
 
 app.put(
@@ -387,23 +333,29 @@ app.get("/v1/auctions/:auctionId/history", auctionParams, historyQuery, async (c
   return json(result, result.ok ? 200 : result.error.status);
 });
 
-app.post(
-  "/v1/auctions/:auctionId/start",
-  auctionParams,
-  sellerActor,
-  sellerCommandHeaders,
-  async (context) => {
-    const { auctionId } = context.req.valid("param");
-    const headers = context.req.valid("header");
+for (const [action, method] of [
+  ["start", "startAuction"],
+  ["close", "closeAuction"],
+  ["cancel", "cancelAuction"],
+] as const) {
+  app.post(
+    `/v1/auctions/:auctionId/${action}`,
+    auctionParams,
+    sellerActor,
+    sellerCommandHeaders,
+    async (context) => {
+      const { auctionId } = context.req.valid("param");
+      const headers = context.req.valid("header");
 
-    const result = await exports.Auction.getByName(auctionId).startAuction(
-      context.get("actor").id,
-      headers["idempotency-key"],
-    );
+      const result = await exports.Auction.getByName(auctionId)[method](
+        context.get("actor").id,
+        headers["idempotency-key"],
+      );
 
-    return json(result, result.ok ? 200 : result.error.status);
-  },
-);
+      return json(result, result.ok ? 200 : result.error.status);
+    },
+  );
+}
 
 app.post(
   "/v1/auctions/:auctionId/bids",
@@ -420,42 +372,6 @@ app.post(
       context.get("actor").id,
       headers["idempotency-key"],
       amountCents,
-    );
-
-    return json(result, result.ok ? 200 : result.error.status);
-  },
-);
-
-app.post(
-  "/v1/auctions/:auctionId/close",
-  auctionParams,
-  sellerActor,
-  sellerCommandHeaders,
-  async (context) => {
-    const { auctionId } = context.req.valid("param");
-    const headers = context.req.valid("header");
-
-    const result = await exports.Auction.getByName(auctionId).closeAuction(
-      context.get("actor").id,
-      headers["idempotency-key"],
-    );
-
-    return json(result, result.ok ? 200 : result.error.status);
-  },
-);
-
-app.post(
-  "/v1/auctions/:auctionId/cancel",
-  auctionParams,
-  sellerActor,
-  sellerCommandHeaders,
-  async (context) => {
-    const { auctionId } = context.req.valid("param");
-    const headers = context.req.valid("header");
-
-    const result = await exports.Auction.getByName(auctionId).cancelAuction(
-      context.get("actor").id,
-      headers["idempotency-key"],
     );
 
     return json(result, result.ok ? 200 : result.error.status);
@@ -488,21 +404,23 @@ app.onError((error, context) => {
   const requestId = context.get("requestId") || crypto.randomUUID();
 
   if (error instanceof HttpError) {
-    return jsonFailure(error.status, error.code, error.message, requestId);
+    return jsonFailure(error.status, error.code, error.message);
+  }
+
+  if (error instanceof AuthenticationError) {
+    return jsonFailure(authenticationStatus[error.code], error.code, error.message);
+  }
+
+  if (error instanceof DemoSessionConfigurationError) {
+    return jsonFailure(503, "DEMO_CONFIGURATION_ERROR", error.message);
   }
 
   if (error instanceof HTTPException) {
     const isJsonError = error.status === 400 && error.message.toLowerCase().includes("json");
 
-    return jsonFailure(
-      error.status,
-      isJsonError ? "INVALID_JSON" : "HTTP_ERROR",
-      error.message,
-      requestId,
-    );
+    return jsonFailure(error.status, isJsonError ? "INVALID_JSON" : "HTTP_ERROR", error.message);
   }
 
-  const normalized = error instanceof Error ? error : new Error(String(error));
   console.error(
     JSON.stringify({
       level: "error",
@@ -512,53 +430,38 @@ app.onError((error, context) => {
       method: context.req.method,
       path: context.req.path,
       durationMs: Math.round((performance.now() - context.get("startedAt")) * 10) / 10,
-      errorName: normalized.name,
-      error: normalized.message,
-      stack: normalized.stack ?? null,
+      errorName: error.name,
+      error: error.message,
+      stack: error.stack ?? null,
       cause:
-        normalized.cause instanceof Error
-          ? normalized.cause.message
-          : normalized.cause === undefined
+        error.cause instanceof Error
+          ? error.cause.message
+          : error.cause === undefined
             ? null
-            : JSON.stringify(normalized.cause),
+            : JSON.stringify(error.cause),
     }),
   );
 
-  return jsonFailure(500, "INTERNAL_ERROR", "Internal server error", requestId);
+  return jsonFailure(500, "INTERNAL_ERROR", "Internal server error");
 });
 
-interface ValidationIssue {
-  readonly path: readonly PropertyKey[];
-  readonly message: string;
-}
-
-interface ValidationErrorInput {
-  readonly issues: readonly ValidationIssue[];
-}
-
-function formatValidationError(error: ValidationErrorInput): string {
+function formatValidationError(error: z.core.$ZodError): string {
   return error.issues
     .map((issue) => `${issue.path.length > 0 ? issue.path.join(".") : "value"}: ${issue.message}`)
     .join("; ");
 }
 
-function json<T>(value: T, status = 200, requestId?: string): Response {
-  const headers = new Headers({ "Cache-Control": "no-store" });
-
-  if (requestId) {
-    headers.set("X-Request-Id", requestId);
-  }
-
-  return Response.json(value, { status, headers });
+function json<T>(value: T, status = 200): Response {
+  return Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-function jsonFailure(status: number, code: string, message: string, requestId?: string): Response {
+function jsonFailure(status: number, code: string, message: string): Response {
   const body: OperationFailure = operationFailureSchema.parse({
     ok: false,
     error: { status, code, message },
   });
 
-  return json(body, status, requestId);
+  return json(body, status);
 }
 
 export default app;

@@ -1,5 +1,3 @@
-type AuthHeaders = { "Content-Type": string; Authorization: string; "Idempotency-Key"?: string };
-
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, resolve as resolvePath } from "node:path";
@@ -7,15 +5,13 @@ import { performance } from "node:perf_hooks";
 import { z } from "zod";
 import {
   auctionActionResultSchema,
-  demoBidderSessionResultSchema,
-  demoSessionResultSchema,
   healthSchema,
   historyResultSchema,
   operationFailureSchema,
   readResultSchema,
   realtimeMessageSchema,
 } from "@/model";
-import { tokenFor } from "../helpers/auth";
+import { actorHeaders, tokenFor } from "../helpers/auth";
 
 interface CheckResult {
   name: string;
@@ -49,15 +45,9 @@ if (!suppliedBaseUrl) {
   throw new Error("Pass the loopback e2e Worker URL or set AUCTION_BASE_URL");
 }
 
-const reportArgument = cliArguments.find((argument) => argument.startsWith("--report="));
-
 const reportPath = cliArguments.includes("--no-report")
   ? undefined
-  : resolvePath(
-      reportArgument?.slice("--report=".length) ??
-        process.env.AUCTION_REPORT_PATH ??
-        "artifacts/integration-report.html",
-    );
+  : resolvePath("artifacts/integration-report.html");
 
 const baseUrl = new URL(suppliedBaseUrl);
 
@@ -79,25 +69,6 @@ if (!["localhost", "127.0.0.1", "[::1]"].includes(baseUrl.hostname)) {
 }
 
 const defaultViewerToken = tokenFor("integration-viewer", "viewer");
-
-const sellerHeaders = async (key?: string): Promise<Record<string, string>> => {
-  const headers: AuthHeaders = {
-    "Content-Type": "application/json",
-    Authorization: `Bearer ${await tokenFor("integration-seller", "seller")}`,
-  };
-
-  if (key) {
-    headers["Idempotency-Key"] = key;
-  }
-
-  return headers;
-};
-
-const bidderHeaders = async (bidderId: string, key: string): Promise<Record<string, string>> => ({
-  "Content-Type": "application/json",
-  Authorization: `Bearer ${await tokenFor(bidderId, "bidder")}`,
-  "Idempotency-Key": key,
-});
 
 const auctionBody = (
   title: string,
@@ -150,7 +121,7 @@ async function createAuction(id: string, body: ReturnType<typeof auctionBody>) {
   return parseResponse(
     await api(`/v1/auctions/${id}`, {
       method: "PUT",
-      headers: await sellerHeaders(),
+      headers: await actorHeaders("integration-seller", "seller"),
       body: JSON.stringify(body),
     }),
     auctionActionResultSchema,
@@ -162,7 +133,7 @@ async function startAuction(id: string, key: string) {
   return parseResponse(
     await api(`/v1/auctions/${id}/start`, {
       method: "POST",
-      headers: await sellerHeaders(key),
+      headers: await actorHeaders("integration-seller", "seller", key),
     }),
     auctionActionResultSchema,
     200,
@@ -172,7 +143,7 @@ async function startAuction(id: string, key: string) {
 async function bid(id: string, bidderId: string, key: string, amountCents: number) {
   const response = await api(`/v1/auctions/${id}/bids`, {
     method: "POST",
-    headers: await bidderHeaders(bidderId, key),
+    headers: await actorHeaders(bidderId, "bidder", key),
     body: JSON.stringify({ amountCents }),
   });
 
@@ -315,7 +286,7 @@ async function writeIntegrationReport(
 }
 
 async function main(): Promise<void> {
-  const health = await check(
+  await check(
     "health endpoint",
     async () => {
       const requestId = crypto.randomUUID();
@@ -349,106 +320,10 @@ async function main(): Promise<void> {
   );
 
   await check(
-    "instant demo room",
-    async () => {
-      const sessionResponse = await api("/v1/demo-session", { method: "POST" });
-
-      if (health.environment !== "staging") {
-        return parseResponse(sessionResponse, operationFailureSchema, 404);
-      }
-
-      const session = await parseResponse(sessionResponse, demoSessionResultSchema, 201);
-      assert.equal(session.ok, true);
-
-      await parseResponse(
-        await api(`/v1/auctions/${session.auctionId}`, {
-          method: "PUT",
-          headers: {
-            Authorization: `Bearer ${session.sellerToken}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(auctionBody("Instant demo camera")),
-        }),
-        auctionActionResultSchema,
-        201,
-      );
-      await parseResponse(
-        await api(`/v1/auctions/${session.auctionId}/start`, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${session.sellerToken}`,
-            "Idempotency-Key": `demo-start-${runId}`,
-          },
-        }),
-        auctionActionResultSchema,
-        200,
-      );
-
-      const acceptedBid = await parseResponse(
-        await api(`/v1/auctions/${session.auctionId}/bids`, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${session.bidderToken}`,
-            "Content-Type": "application/json",
-            "Idempotency-Key": `demo-bid-${runId}`,
-          },
-          body: JSON.stringify({ amountCents: 1_000 }),
-        }),
-        auctionActionResultSchema,
-        200,
-      );
-
-      assert.equal(acceptedBid.ok, true);
-
-      const joinedBidders = await Promise.all(
-        [0, 1].map(async () => {
-          const response = await api(`/v1/demo-session/${session.auctionId}/bidder`, {
-            method: "POST",
-          });
-
-          const result = await parseResponse(response, demoBidderSessionResultSchema, 201);
-          assert.equal(result.ok, true);
-
-          return result;
-        }),
-      );
-
-      assert.notEqual(joinedBidders[0].bidderId, joinedBidders[1].bidderId);
-
-      for (const [index, bidder] of joinedBidders.entries()) {
-        // oxlint-disable-next-line no-await-in-loop -- ordered integration steps require sequential awaits
-        await parseResponse(
-          // oxlint-disable-next-line no-await-in-loop -- ordered integration steps require sequential awaits
-          await api(`/v1/auctions/${session.auctionId}/bids`, {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${bidder.bidderToken}`,
-              "Content-Type": "application/json",
-              "Idempotency-Key": `joined-demo-bid-${index}-${runId}`,
-            },
-            body: JSON.stringify({ amountCents: 1_100 + index * 100 }),
-          }),
-          auctionActionResultSchema,
-          200,
-        );
-      }
-
-      const mismatch = await parseResponse(
-        await api(`/v1/auctions/demo-mismatch-${runId}`, {
-          headers: { Authorization: `Bearer ${session.viewerToken}` },
-        }),
-        operationFailureSchema,
-        403,
-      );
-
-      assert.equal(mismatch.error.code, "AUCTION_SCOPE_MISMATCH");
-
-      return session;
-    },
-    (result) =>
-      result.ok
-        ? `${result.auctionId}: created, started, three distinct bidders, and scope-isolated`
-        : "disabled outside staging",
+    "demo sessions disabled",
+    async () =>
+      parseResponse(await api("/v1/demo-session", { method: "POST" }), operationFailureSchema, 404),
+    (failure) => failure.error.code,
   );
 
   await check(
@@ -482,7 +357,7 @@ async function main(): Promise<void> {
     async () => {
       const response = await api(`/v1/auctions/${auctionIds.live}`, {
         method: "PUT",
-        headers: await sellerHeaders(),
+        headers: await actorHeaders("integration-seller", "seller"),
         body: JSON.stringify(auctionBody("Production integration auction")),
       });
 
@@ -544,9 +419,7 @@ async function main(): Promise<void> {
   const bidEvent = realtimeMessageSchema.parse(JSON.parse(await messages.next()));
   assert.equal(bidEvent.type, "auction.event");
 
-  if (bidEvent.type === "auction.event") {
-    assert.equal(bidEvent.event.type, "bid.accepted");
-  }
+  assert.equal(bidEvent.event.type, "bid.accepted");
 
   checks.push({
     name: "WebSocket bid fanout",
@@ -585,9 +458,7 @@ async function main(): Promise<void> {
       assert.equal(reused.response.status, 409);
       assert.equal(reused.result.ok, false);
 
-      if (!reused.result.ok) {
-        assert.equal(reused.result.error.code, "IDEMPOTENCY_KEY_REUSED");
-      }
+      assert.equal(reused.result.error.code, "IDEMPOTENCY_KEY_REUSED");
 
       return reused.result;
     },
@@ -601,9 +472,7 @@ async function main(): Promise<void> {
       assert.equal(low.response.status, 409);
       assert.equal(low.result.ok, false);
 
-      if (!low.result.ok) {
-        assert.equal(low.result.error.code, "BID_TOO_LOW");
-      }
+      assert.equal(low.result.error.code, "BID_TOO_LOW");
 
       return low.result;
     },
@@ -644,12 +513,10 @@ async function main(): Promise<void> {
       assert.equal(replay.response.status, 200);
       assert.equal(replay.result.ok, true);
 
-      if (replay.result.ok) {
-        assert.equal(replay.result.replayed, true);
-        assert.equal(replay.result.auction.currentPriceCents, 1_000);
-        assert.equal(replay.result.auction.bidCount, 1);
-        assert.equal(replay.result.event.sequence, 3);
-      }
+      assert.equal(replay.result.replayed, true);
+      assert.equal(replay.result.auction.currentPriceCents, 1_000);
+      assert.equal(replay.result.auction.bidCount, 1);
+      assert.equal(replay.result.event.sequence, 3);
 
       return replay.result;
     },
@@ -682,12 +549,10 @@ async function main(): Promise<void> {
       const result = await parseResponse(response, historyResultSchema, 200);
       assert.equal(result.ok, true);
 
-      if (result.ok) {
-        assert.deepEqual(
-          result.events.map((event) => event.sequence),
-          [1, 2, 3, 4],
-        );
-      }
+      assert.deepEqual(
+        result.events.map((event) => event.sequence),
+        [1, 2, 3, 4],
+      );
 
       return result;
     },
@@ -699,7 +564,7 @@ async function main(): Promise<void> {
     async () => {
       const response = await api(`/v1/auctions/${auctionIds.live}/close`, {
         method: "POST",
-        headers: await bidderHeaders("wrong-role", `wrong-role-${runId}`),
+        headers: await actorHeaders("wrong-role", "bidder", `wrong-role-${runId}`),
       });
 
       return parseResponse(response, operationFailureSchema, 403);
@@ -712,7 +577,7 @@ async function main(): Promise<void> {
     async () => {
       const response = await api(`/v1/auctions/oversized-${runId}`, {
         method: "PUT",
-        headers: await sellerHeaders(),
+        headers: await actorHeaders("integration-seller", "seller"),
         body: JSON.stringify({ title: "x".repeat(17_000) }),
       });
 
@@ -728,7 +593,7 @@ async function main(): Promise<void> {
     async () => {
       const response = await api(`/v1/auctions/${auctionIds.cancelled}/cancel`, {
         method: "POST",
-        headers: await sellerHeaders(`cancel-${runId}`),
+        headers: await actorHeaders("integration-seller", "seller", `cancel-${runId}`),
       });
 
       const result = await parseResponse(response, auctionActionResultSchema, 200);
@@ -744,14 +609,13 @@ async function main(): Promise<void> {
   await createAuction(auctionIds.alarm, auctionBody("Alarm integration auction", 2, 10, 2));
   const alarmStarted = await startAuction(auctionIds.alarm, `alarm-start-${runId}`);
   assert.equal(alarmStarted.ok, true);
-  const beforeEndsAt = alarmStarted.ok ? alarmStarted.auction.endsAt : null;
+  const beforeEndsAt = alarmStarted.auction.endsAt;
   const alarmBid = await bid(auctionIds.alarm, "alarm-winner", `alarm-bid-${runId}`, 1_000);
   assert.equal(alarmBid.response.status, 200);
   assert.equal(alarmBid.result.ok, true);
 
-  if (alarmBid.result.ok && beforeEndsAt !== null) {
-    assert.equal(alarmBid.result.auction.endsAt, beforeEndsAt + 2_000);
-  }
+  assert.ok(beforeEndsAt !== null);
+  assert.equal(alarmBid.result.auction.endsAt, beforeEndsAt + 2_000);
 
   const closed = await check(
     "anti-sniping extension and alarm close",
@@ -771,18 +635,16 @@ async function main(): Promise<void> {
   socket.close(1000, "integration complete");
   activeSocket = undefined;
 
-  const timeline = history.ok
-    ? history.events.map((event) => ({
-        sequence: event.sequence,
-        type: event.type,
-        actorId: event.actorId,
-        occurredAt: event.occurredAt,
-        amountCents:
-          event.type === "bid.accepted" || event.type === "auction.closed"
-            ? event.payload.amountCents
-            : null,
-      }))
-    : [];
+  const timeline = history.events.map((event) => ({
+    sequence: event.sequence,
+    type: event.type,
+    actorId: event.actorId,
+    occurredAt: event.occurredAt,
+    amountCents:
+      event.type === "bid.accepted" || event.type === "auction.closed"
+        ? event.payload.amountCents
+        : null,
+  }));
 
   const summary = {
     ok: true as const,

@@ -32,7 +32,12 @@ export function useAccount() {
   }, []);
 
   const signOut = useCallback(async () => {
-    await authClient.signOut();
+    const result = await authClient.signOut();
+
+    if (result.error) {
+      throw new Error(result.error.message ?? "Sign-out failed");
+    }
+
     queryClient.removeQueries({ queryKey: ["account-token"] });
   }, [queryClient]);
 

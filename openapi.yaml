@@ -437,6 +437,17 @@ components:
         - antiSnipeWindowSeconds
         - extensionSeconds
       additionalProperties: false
+      anyOf:
+        - properties:
+            antiSnipeWindowSeconds:
+              const: 0
+            extensionSeconds:
+              const: 0
+        - properties:
+            antiSnipeWindowSeconds:
+              minimum: 1
+            extensionSeconds:
+              minimum: 1
     ReadSuccess:
       type: object
       properties:
@@ -622,6 +633,7 @@ paths:
           name: auctionId
           in: path
       requestBody:
+        required: true
         content:
           application/json:
             schema:
@@ -781,14 +793,17 @@ paths:
           in: path
         - schema:
             type:
-              - number
+              - integer
               - "null"
+            minimum: 0
             default: 0
           required: false
           name: afterSequence
           in: query
         - schema:
-            type: number
+            type: integer
+            minimum: 1
+            maximum: 100
             default: 50
           required: false
           name: limit
@@ -1142,6 +1157,7 @@ paths:
           name: idempotency-key
           in: header
       requestBody:
+        required: true
         content:
           application/json:
             schema:
@@ -1224,8 +1240,9 @@ paths:
           in: path
         - schema:
             type:
-              - number
+              - integer
               - "null"
+            minimum: 0
           required: false
           name: afterSequence
           in: query

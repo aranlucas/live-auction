@@ -93,14 +93,23 @@ export function useAuctionRoom(config: TestRoomConfig) {
         ? previous
         : incoming;
     },
+    // A credential refresh, such as the account token's, changes the key. Keep showing the same
+    // room meanwhile; a different API or auction never shows the previous room.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === config.apiBaseUrl &&
+      previousQuery.queryKey[2] === config.auctionId
+        ? previous
+        : undefined,
     enabled: Boolean(readToken && config.auctionId),
     refetchInterval: 10_000,
   });
 
+  const auctionState = auctionQuery.data?.ok && auctionQuery.data.auction.state;
+
   const historyQuery = useQuery({
     // A reconnect can change state while the first history read is still in flight.
     // Keep the final ledger separate from reads started while bidding was live.
-    queryKey: [...historyKey, auctionQuery.data?.ok && auctionQuery.data.auction.state],
+    queryKey: [...historyKey, auctionState],
     queryFn: ({ signal }) => readHistory(config, readToken, signal),
     // A read that started before a pushed event must not remove that event from the ledger.
     structuralSharing: (previous, incoming) => {
@@ -114,6 +123,12 @@ export function useAuctionRoom(config: TestRoomConfig) {
         ? previous
         : replaceEqualDeep(previous, incoming);
     },
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === config.apiBaseUrl &&
+      previousQuery.queryKey[2] === config.auctionId &&
+      previousQuery.queryKey[4] === auctionState
+        ? previous
+        : undefined,
     enabled: Boolean(readToken && config.auctionId && auctionQuery.data?.ok),
     refetchInterval: 15_000,
   });

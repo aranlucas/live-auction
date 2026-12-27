@@ -38,9 +38,6 @@ export function restoreRoomConfig(route: RoomRoute, stored: string | null): Init
       ...defaultRoomConfig,
       apiBaseUrl: route.routeApiBaseUrl ?? defaultRoomConfig.apiBaseUrl,
       auctionId: route.routeAuctionId ?? defaultRoomConfig.auctionId,
-      sellerToken: route.autoJoin ? "" : defaultRoomConfig.sellerToken,
-      bidderToken: route.autoJoin ? "" : defaultRoomConfig.bidderToken,
-      viewerToken: route.autoJoin ? "" : defaultRoomConfig.viewerToken,
     },
     restored: false,
   };
@@ -65,7 +62,6 @@ export function restoreRoomConfig(route: RoomRoute, stored: string | null): Init
       value: {
         ...parsed.data,
         apiBaseUrl: route.routeApiBaseUrl ?? parsed.data.apiBaseUrl,
-        auctionId: route.routeAuctionId ?? parsed.data.auctionId,
       },
       restored: true,
     };

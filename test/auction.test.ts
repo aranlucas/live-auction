@@ -16,36 +16,12 @@ import {
   type ReadResult,
 } from "@/model";
 import { actorHeaders, tokenFor } from "@test/helpers/auth";
-
-const sellerHeaders = async (key?: string): Promise<Record<string, string>> => ({
-  "Content-Type": "application/json",
-  ...(await actorHeaders("seller-1", "seller", key)),
-});
-
-const bidderHeaders = async (bidderId: string, key: string): Promise<Record<string, string>> => ({
-  "Content-Type": "application/json",
-  ...(await actorHeaders(bidderId, "bidder", key)),
-});
-
-async function request(path: string, init?: RequestInit): Promise<Response> {
-  const headers = new Headers(init?.headers);
-
-  if (
-    path.startsWith("/v1/auctions/") &&
-    !headers.has("Authorization") &&
-    !headers.has("Sec-WebSocket-Protocol")
-  ) {
-    const viewer = await actorHeaders("test-viewer", "viewer");
-    headers.set("Authorization", viewer.Authorization);
-  }
-
-  return exports.default.fetch(new Request(`https://auction.test${path}`, { ...init, headers }));
-}
+import { request } from "@test/helpers/request";
 
 async function createAndStart(id: string, overrides: Record<string, number> = {}): Promise<void> {
   const create = await request(`/v1/auctions/${id}`, {
     method: "PUT",
-    headers: await sellerHeaders(),
+    headers: await actorHeaders("seller-1", "seller"),
     body: JSON.stringify({
       title: "Vintage camera",
       currency: "USD",
@@ -62,7 +38,7 @@ async function createAndStart(id: string, overrides: Record<string, number> = {}
 
   const start = await request(`/v1/auctions/${id}/start`, {
     method: "POST",
-    headers: await sellerHeaders(`start-${id}`),
+    headers: await actorHeaders("seller-1", "seller", `start-${id}`),
   });
 
   expect(start.status).toBe(200);
@@ -76,6 +52,14 @@ async function readAuction(response: Response): Promise<ReadResult> {
   return readResultSchema.parse(await response.json());
 }
 
+const closeRequest = async (id: string, key: string) =>
+  readActionResult(
+    await request(`/v1/auctions/${id}/close`, {
+      method: "POST",
+      headers: await actorHeaders("seller-1", "seller", key),
+    }),
+  );
+
 describe("live auction API", () => {
   it("rejects bids whose next minimum would exceed safe integer cents without changing history", async () => {
     const id = "safe-integer-bid-limit";
@@ -83,7 +67,7 @@ describe("live auction API", () => {
 
     const oversized = await request(`/v1/auctions/${id}/bids`, {
       method: "POST",
-      headers: await bidderHeaders("bidder-limit", "overflow-bid"),
+      headers: await actorHeaders("bidder-limit", "bidder", "overflow-bid"),
       body: JSON.stringify({ amountCents: Number.MAX_SAFE_INTEGER - 99 }),
     });
 
@@ -106,7 +90,7 @@ describe("live auction API", () => {
 
     const boundary = await request(`/v1/auctions/${id}/bids`, {
       method: "POST",
-      headers: await bidderHeaders("bidder-limit", "overflow-bid"),
+      headers: await actorHeaders("bidder-limit", "bidder", "overflow-bid"),
       body: JSON.stringify({ amountCents: Number.MAX_SAFE_INTEGER - 100 }),
     });
 
@@ -174,11 +158,7 @@ describe("live auction API", () => {
     expect(sessionResponse.status).toBe(201);
     expect(sessionResponse.headers.get("Cache-Control")).toBe("no-store");
     const session = demoSessionResultSchema.parse(await sessionResponse.json());
-    expect(session.ok).toBe(true);
-
-    if (!session.ok) {
-      return;
-    }
+    assert.equal(session.ok, true);
 
     expect(session.expiresAt).toBeGreaterThan(Math.floor(Date.now() / 1_000) + 14 * 60);
 
@@ -207,8 +187,6 @@ describe("live auction API", () => {
 
     expect(draftJoinResponse.status).toBe(409);
     const draftJoin = demoBidderSessionResultSchema.parse(await draftJoinResponse.json());
-    expect(draftJoin.ok).toBe(false);
-
     assert.equal(draftJoin.ok, false);
     expect(draftJoin.error.code).toBe("DEMO_AUCTION_NOT_LIVE");
 
@@ -222,48 +200,52 @@ describe("live auction API", () => {
 
     expect(start.status).toBe(200);
 
-    const firstBidderResponse = await request(`/v1/demo-session/${session.auctionId}/bidder`, {
-      method: "POST",
-    });
-
-    const secondBidderResponse = await request(`/v1/demo-session/${session.auctionId}/bidder`, {
-      method: "POST",
-    });
-
-    expect(firstBidderResponse.status).toBe(201);
-    expect(secondBidderResponse.status).toBe(201);
-    const firstBidder = demoBidderSessionResultSchema.parse(await firstBidderResponse.json());
-    const secondBidder = demoBidderSessionResultSchema.parse(await secondBidderResponse.json());
-    expect(firstBidder.ok && secondBidder.ok).toBe(true);
-
-    if (!firstBidder.ok || !secondBidder.ok) {
-      return;
-    }
-
-    expect(firstBidder.bidderId).not.toBe(secondBidder.bidderId);
-
-    const firstBid = await request(`/v1/auctions/${session.auctionId}/bids`, {
+    const openingBid = await request(`/v1/auctions/${session.auctionId}/bids`, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${firstBidder.bidderToken}`,
+        Authorization: `Bearer ${session.bidderToken}`,
         "Content-Type": "application/json",
-        "Idempotency-Key": "first-guest-bid",
+        "Idempotency-Key": "opening-demo-bid",
       },
       body: JSON.stringify({ amountCents: 1_000 }),
     });
 
-    const secondBid = await request(`/v1/auctions/${session.auctionId}/bids`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${secondBidder.bidderToken}`,
-        "Content-Type": "application/json",
-        "Idempotency-Key": "second-guest-bid",
-      },
-      body: JSON.stringify({ amountCents: 1_100 }),
-    });
+    expect(openingBid.status).toBe(200);
+    assert.equal(auctionActionResultSchema.parse(await openingBid.json()).ok, true);
 
-    expect(firstBid.status).toBe(200);
-    expect(secondBid.status).toBe(200);
+    const [firstBidder, secondBidder] = await Promise.all(
+      [0, 1].map(async () => {
+        const response = await request(`/v1/demo-session/${session.auctionId}/bidder`, {
+          method: "POST",
+        });
+
+        expect(response.status).toBe(201);
+
+        return demoBidderSessionResultSchema.parse(await response.json());
+      }),
+    );
+
+    assert.equal(firstBidder.ok, true);
+    assert.equal(secondBidder.ok, true);
+
+    expect(firstBidder.bidderId).not.toBe(secondBidder.bidderId);
+
+    for (const [index, bidder] of [firstBidder, secondBidder].entries()) {
+      // oxlint-disable-next-line no-await-in-loop -- each guest bid must beat the previous one
+      const guestBid = await request(`/v1/auctions/${session.auctionId}/bids`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${bidder.bidderToken}`,
+          "Content-Type": "application/json",
+          "Idempotency-Key": `guest-bid-${index}`,
+        },
+        body: JSON.stringify({ amountCents: 1_100 + index * 100 }),
+      });
+
+      expect(guestBid.status).toBe(200);
+      // oxlint-disable-next-line no-await-in-loop -- see above
+      assert.equal(auctionActionResultSchema.parse(await guestBid.json()).ok, true);
+    }
 
     const objectsBeforeMismatch = await listDurableObjectIds(env.AUCTIONS);
 
@@ -287,8 +269,6 @@ describe("live auction API", () => {
 
     expect(response.status).toBe(404);
     const result = demoBidderSessionResultSchema.parse(await response.json());
-    expect(result.ok).toBe(false);
-
     assert.equal(result.ok, false);
     expect(result.error.code).toBe("DEMO_AUCTION_NOT_FOUND");
   });
@@ -299,7 +279,7 @@ describe("live auction API", () => {
 
     const badBody = await request("/v1/auctions/invalid-body", {
       method: "PUT",
-      headers: await sellerHeaders(),
+      headers: await actorHeaders("seller-1", "seller"),
       body: JSON.stringify({
         title: "Camera",
         currency: "usd",
@@ -316,7 +296,7 @@ describe("live auction API", () => {
 
     const malformedJson = await request("/v1/auctions/malformed-json", {
       method: "PUT",
-      headers: await sellerHeaders(),
+      headers: await actorHeaders("seller-1", "seller"),
       body: "{",
     });
 
@@ -324,7 +304,7 @@ describe("live auction API", () => {
 
     const oversizedBody = await request("/v1/auctions/oversized-body", {
       method: "PUT",
-      headers: await sellerHeaders(),
+      headers: await actorHeaders("seller-1", "seller"),
       body: JSON.stringify({ title: "x".repeat(17_000) }),
     });
 
@@ -341,17 +321,13 @@ describe("live auction API", () => {
 
     const bidResponse = await request(`/v1/auctions/${id}/bids`, {
       method: "POST",
-      headers: await bidderHeaders("bidder-1", "bid-1"),
+      headers: await actorHeaders("bidder-1", "bidder", "bid-1"),
       body: JSON.stringify({ amountCents: 1_000 }),
     });
 
     expect(bidResponse.status).toBe(200);
     const bid = await readActionResult(bidResponse);
-    expect(bid.ok).toBe(true);
-
-    if (!bid.ok) {
-      return;
-    }
+    assert.equal(bid.ok, true);
 
     expect(bid.auction.currentPriceCents).toBe(1_000);
     expect(bid.auction.nextMinimumBidCents).toBe(1_100);
@@ -361,7 +337,7 @@ describe("live auction API", () => {
     const newerBid = await readActionResult(
       await request(`/v1/auctions/${id}/bids`, {
         method: "POST",
-        headers: await bidderHeaders("bidder-2", "bid-2"),
+        headers: await actorHeaders("bidder-2", "bidder", "bid-2"),
         body: JSON.stringify({ amountCents: 1_100 }),
       }),
     );
@@ -371,12 +347,10 @@ describe("live auction API", () => {
     const replay = await readActionResult(
       await request(`/v1/auctions/${id}/bids`, {
         method: "POST",
-        headers: await bidderHeaders("bidder-1", "bid-1"),
+        headers: await actorHeaders("bidder-1", "bidder", "bid-1"),
         body: JSON.stringify({ amountCents: 1_000 }),
       }),
     );
-
-    expect(replay.ok).toBe(true);
 
     assert.equal(replay.ok, true);
     expect(replay.replayed).toBe(true);
@@ -400,31 +374,27 @@ describe("live auction API", () => {
     const low = await readActionResult(
       await request(`/v1/auctions/${id}/bids`, {
         method: "POST",
-        headers: await bidderHeaders("bidder-1", "low"),
+        headers: await actorHeaders("bidder-1", "bidder", "low"),
         body: JSON.stringify({ amountCents: 999 }),
       }),
     );
-
-    expect(low.ok).toBe(false);
 
     assert.equal(low.ok, false);
     expect(low.error.code).toBe("BID_TOO_LOW");
 
     await request(`/v1/auctions/${id}/bids`, {
       method: "POST",
-      headers: await bidderHeaders("bidder-1", "stable-key"),
+      headers: await actorHeaders("bidder-1", "bidder", "stable-key"),
       body: JSON.stringify({ amountCents: 1_000 }),
     });
 
     const reused = await readActionResult(
       await request(`/v1/auctions/${id}/bids`, {
         method: "POST",
-        headers: await bidderHeaders("bidder-1", "stable-key"),
+        headers: await actorHeaders("bidder-1", "bidder", "stable-key"),
         body: JSON.stringify({ amountCents: 1_500 }),
       }),
     );
-
-    expect(reused.ok).toBe(false);
 
     assert.equal(reused.ok, false);
     expect(reused.error.code).toBe("IDEMPOTENCY_KEY_REUSED");
@@ -437,7 +407,7 @@ describe("live auction API", () => {
     // createAndStart creates the auction as seller-1; the same subject now holds a bidder token.
     const selfBid = await request(`/v1/auctions/${id}/bids`, {
       method: "POST",
-      headers: await bidderHeaders("seller-1", "self-bid"),
+      headers: await actorHeaders("seller-1", "bidder", "self-bid"),
       body: JSON.stringify({ amountCents: 1_000 }),
     });
 
@@ -461,7 +431,7 @@ describe("live auction API", () => {
     const opening = await readActionResult(
       await request(`/v1/auctions/${id}/bids`, {
         method: "POST",
-        headers: await bidderHeaders("bidder-1", "opening-bid"),
+        headers: await actorHeaders("bidder-1", "bidder", "opening-bid"),
         body: JSON.stringify({ amountCents: 1_000 }),
       }),
     );
@@ -478,21 +448,16 @@ describe("live auction API", () => {
       extensionSeconds: 15,
     });
     const before = await readAuction(await request(`/v1/auctions/${id}`));
-    expect(before.ok).toBe(true);
-
-    if (!before.ok || before.auction.endsAt === null) {
-      return;
-    }
+    assert.equal(before.ok, true);
+    assert.ok(before.auction.endsAt !== null);
 
     const accepted = await readActionResult(
       await request(`/v1/auctions/${id}/bids`, {
         method: "POST",
-        headers: await bidderHeaders("bidder-1", "extend-1"),
+        headers: await actorHeaders("bidder-1", "bidder", "extend-1"),
         body: JSON.stringify({ amountCents: 1_000 }),
       }),
     );
-
-    expect(accepted.ok).toBe(true);
 
     assert.equal(accepted.ok, true);
     expect(accepted.auction.endsAt).toBe(before.auction.endsAt + 15_000);
@@ -515,7 +480,7 @@ describe("live auction API", () => {
 
     const response = await request(`/v1/auctions/${id}/cancel`, {
       method: "POST",
-      headers: await sellerHeaders("late-cancel"),
+      headers: await actorHeaders("seller-1", "seller", "late-cancel"),
     });
 
     expect(response.status).toBe(409);
@@ -532,6 +497,68 @@ describe("live auction API", () => {
     ]);
   });
 
+  it("replays a seller close with the same key and does not store a replay for a system close", async () => {
+    const sellerClose = "seller-close-replay";
+    await createAndStart(sellerClose);
+    const sellerStub = exports.Auction.getByName(sellerClose);
+    await runInDurableObject(sellerStub, (_instance, state) => {
+      state.storage.sql.exec("UPDATE auction SET ends_at = ?", Date.now() - 1);
+
+      return Promise.resolve();
+    });
+
+    const first = await closeRequest(sellerClose, "close-key");
+    assert.equal(first.ok, true);
+    assert.equal(first.replayed, false);
+    const replay = await closeRequest(sellerClose, "close-key");
+    assert.equal(replay.ok, true);
+    assert.equal(replay.replayed, true);
+    expect(replay.event).toEqual(first.event);
+    const other = await closeRequest(sellerClose, "another-key");
+    assert.equal(other.ok, false);
+    expect(other.error.code).toBe("ALREADY_CLOSED");
+
+    const systemClose = "system-close-no-replay";
+    await createAndStart(systemClose);
+    const systemStub = exports.Auction.getByName(systemClose);
+    await runInDurableObject(systemStub, (_instance, state) => {
+      state.storage.sql.exec("UPDATE auction SET ends_at = ?", Date.now() - 1);
+
+      return Promise.resolve();
+    });
+    const read = await systemStub.getAuction();
+    assert.equal(read.ok, true);
+    expect(read.auction.state).toBe("CLOSED");
+    const afterSystem = await closeRequest(systemClose, "close-key");
+    assert.equal(afterSystem.ok, false);
+    expect(afterSystem.error.code).toBe("ALREADY_CLOSED");
+  });
+
+  it("stores no replay record when a late bid triggers the close", async () => {
+    const id = "late-bid-close-no-replay";
+    await createAndStart(id);
+    const stub = exports.Auction.getByName(id);
+    await runInDurableObject(stub, (_instance, state) => {
+      state.storage.sql.exec("UPDATE auction SET ends_at = ?", Date.now() - 1);
+
+      return Promise.resolve();
+    });
+
+    const late = await stub.placeBid("late-bidder", "late-key", 1_000);
+    assert.equal(late.ok, false);
+    expect(late.error.code).toBe("AUCTION_ENDED");
+    const again = await stub.placeBid("late-bidder", "late-key", 1_000);
+    assert.equal(again.ok, false);
+    expect(again.error.code).toBe("AUCTION_NOT_LIVE");
+    const history = await stub.getHistory(0, 100);
+    assert.equal(history.ok, true);
+    expect(history.events.map((event) => event.type)).toEqual([
+      "auction.created",
+      "auction.started",
+      "auction.closed",
+    ]);
+  });
+
   it("replays an accepted bid before lazily closing an overdue auction", async () => {
     const id = "late-idempotent-retry";
     await createAndStart(id);
@@ -539,12 +566,10 @@ describe("live auction API", () => {
     const original = await readActionResult(
       await request(`/v1/auctions/${id}/bids`, {
         method: "POST",
-        headers: await bidderHeaders("retry-bidder", "stable-retry"),
+        headers: await actorHeaders("retry-bidder", "bidder", "stable-retry"),
         body: JSON.stringify({ amountCents: 1_000 }),
       }),
     );
-
-    expect(original.ok).toBe(true);
 
     const stub = exports.Auction.getByName(id);
     await runInDurableObject(stub, async (_instance, state) => {
@@ -554,7 +579,7 @@ describe("live auction API", () => {
 
     const replayResponse = await request(`/v1/auctions/${id}/bids`, {
       method: "POST",
-      headers: await bidderHeaders("retry-bidder", "stable-retry"),
+      headers: await actorHeaders("retry-bidder", "bidder", "stable-retry"),
       body: JSON.stringify({ amountCents: 1_000 }),
     });
 
@@ -569,12 +594,10 @@ describe("live auction API", () => {
     const newLateBid = await readActionResult(
       await request(`/v1/auctions/${id}/bids`, {
         method: "POST",
-        headers: await bidderHeaders("late-bidder", "new-late-command"),
+        headers: await actorHeaders("late-bidder", "bidder", "new-late-command"),
         body: JSON.stringify({ amountCents: 2_000 }),
       }),
     );
-
-    expect(newLateBid.ok).toBe(false);
 
     assert.equal(newLateBid.ok, false);
     expect(["AUCTION_ENDED", "AUCTION_NOT_LIVE"]).toContain(newLateBid.error.code);
@@ -635,7 +658,7 @@ describe("live auction API", () => {
     await createAndStart(id);
     await request(`/v1/auctions/${id}/bids`, {
       method: "POST",
-      headers: await bidderHeaders("winner", "winning-bid"),
+      headers: await actorHeaders("winner", "bidder", "winning-bid"),
       body: JSON.stringify({ amountCents: 1_000 }),
     });
 
@@ -647,11 +670,7 @@ describe("live auction API", () => {
     expect(await runDurableObjectAlarm(stub)).toBe(true);
 
     const state = await readAuction(await request(`/v1/auctions/${id}`));
-    expect(state.ok).toBe(true);
-
-    if (!state.ok) {
-      return;
-    }
+    assert.equal(state.ok, true);
 
     expect(state.auction.state).toBe("CLOSED");
     expect(state.auction.winnerId).toBe("winner");
@@ -666,12 +685,10 @@ describe("live auction API", () => {
     const late = await readActionResult(
       await request(`/v1/auctions/${id}/bids`, {
         method: "POST",
-        headers: await bidderHeaders("late", "late-bid"),
+        headers: await actorHeaders("late", "bidder", "late-bid"),
         body: JSON.stringify({ amountCents: 2_000 }),
       }),
     );
-
-    expect(late.ok).toBe(false);
 
     assert.equal(late.ok, false);
     expect(late.error.code).toBe("AUCTION_NOT_LIVE");
@@ -696,14 +713,14 @@ describe("live auction API", () => {
 
     const wrongRole = await request(`/v1/auctions/${id}/close`, {
       method: "POST",
-      headers: await bidderHeaders("bidder-1", "wrong-role"),
+      headers: await actorHeaders("bidder-1", "bidder", "wrong-role"),
     });
 
     expect(wrongRole.status).toBe(403);
 
     const missingIdempotencyKey = await request(`/v1/auctions/${id}/close`, {
       method: "POST",
-      headers: await sellerHeaders(),
+      headers: await actorHeaders("seller-1", "seller"),
     });
 
     expect(missingIdempotencyKey.status).toBe(400);
@@ -711,11 +728,9 @@ describe("live auction API", () => {
     const earlyClose = await readActionResult(
       await request(`/v1/auctions/${id}/close`, {
         method: "POST",
-        headers: await sellerHeaders("too-soon"),
+        headers: await actorHeaders("seller-1", "seller", "too-soon"),
       }),
     );
-
-    expect(earlyClose.ok).toBe(false);
 
     assert.equal(earlyClose.ok, false);
     expect(earlyClose.error.code).toBe("AUCTION_NOT_ENDED");
@@ -748,6 +763,44 @@ describe("live auction API", () => {
 
     expect(invalidJwt.status).toBe(401);
     expect(await listDurableObjectIds(env.AUCTIONS)).toHaveLength(objectsBefore.length);
+  });
+
+  it("keeps the request ID and error code on authentication and routing failures", async () => {
+    const requestId = crypto.randomUUID();
+
+    const unauthenticated = await exports.default.fetch(
+      new Request("https://auction.test/v1/auctions/any", {
+        headers: { "X-Request-Id": requestId },
+      }),
+    );
+
+    expect(unauthenticated.status).toBe(401);
+    expect(unauthenticated.headers.get("X-Request-Id")).toBe(requestId);
+    expect(operationFailureSchema.parse(await unauthenticated.json()).error.code).toBe(
+      "UNAUTHENTICATED",
+    );
+
+    const stranger = await exports.default.fetch(
+      new Request("https://auction.test/v1/auctions/any", {
+        headers: {
+          Authorization: (await actorHeaders("not-listed", "viewer")).Authorization,
+          "X-Request-Id": requestId,
+        },
+      }),
+    );
+
+    expect(stranger.status).toBe(403);
+    expect(stranger.headers.get("X-Request-Id")).toBe(requestId);
+    expect(operationFailureSchema.parse(await stranger.json()).error.code).toBe(
+      "NOT_A_PARTICIPANT",
+    );
+
+    const missing = await exports.default.fetch(
+      new Request("https://auction.test/nowhere", { headers: { "X-Request-Id": requestId } }),
+    );
+
+    expect(missing.status).toBe(404);
+    expect(missing.headers.get("X-Request-Id")).toBe(requestId);
   });
 
   it("returns request correlation and generated OpenAPI", async () => {
@@ -824,7 +877,7 @@ it("rejects expired account credentials even for a listed seller", async () => {
 
 it("rejects the same seller and bidder token after sign-out deletes its session", async () => {
   assert.ok(env.AUTH_DB);
-  const headers = await sellerHeaders();
+  const headers = await actorHeaders("seller-1", "seller");
 
   await createAndStart("logout");
   expect((await request("/v1/auctions/logout", { headers })).status).toBe(200);
@@ -859,7 +912,7 @@ it("rejects ES256 even if the matching public key is advertised", async () => {
 it.each(["expired", "relinked"])("denies a still-valid JWT for a %s session", async (reason) => {
   assert.ok(env.AUTH_DB);
 
-  const headers = await sellerHeaders();
+  const headers = await actorHeaders("seller-1", "seller");
 
   const change =
     reason === "expired"

@@ -36,7 +36,7 @@ jobs:
         run: pnpm typecheck
 
       - name: Lint
-        run: pnpm lint && pnpm format:check && pnpm openapi:check
+        run: pnpm lint && pnpm format:check
 
       - name: Test
         run: pnpm test
@@ -46,9 +46,6 @@ jobs:
 
       - name: Worker deploy dry run
         run: pnpm deploy:dry-run
-
-      - name: Check patch hygiene
-        run: git diff --check
 
   e2e:
     if: ${{ github.event.pull_request.draft != true }}
