@@ -769,6 +769,46 @@ const withBidder = () =>
     JSON.stringify({ ...roomConfig, viewerToken: "", bidderToken: "test-bidder" }),
   );
 
+describe("seller countdown", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("keeps close disabled through the last millisecond and after an extension", async () => {
+    const deadline = 68_000;
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.setSystemTime(deadline - 250);
+    client.setQueryData(
+      ["room-config"],
+      JSON.stringify({ ...roomConfig, sellerToken: "test-seller" }),
+    );
+    await renderRoomPage();
+    await complete(nextRead(), { ...auction(7), endsAt: deadline });
+    await openSocket();
+
+    const countdown = () => container.querySelector(".countdown-ring time")?.textContent;
+    const close = container.querySelector<HTMLButtonElement>(".seller-actions button");
+    expect(countdown()).toBe("00:01");
+    expect(close?.disabled).toBe(true);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(250);
+    });
+    expect(countdown()).toBe("00:00");
+    expect(close?.disabled).toBe(false);
+
+    await snapshot(latestSocket(), { ...auction(8), endsAt: deadline + 10_000 });
+    expect(countdown()).toBe("00:10");
+    expect(close?.disabled).toBe(true);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9_999);
+    });
+    expect(countdown()).toBe("00:01");
+    expect(close?.disabled).toBe(true);
+  });
+});
+
 describe("custom bid field", () => {
   it("keeps an amount the bidder typed when someone else raises the minimum", async () => {
     withBidder();
