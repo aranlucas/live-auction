@@ -7,7 +7,7 @@ import { genericOAuth } from "better-auth/plugins/generic-oauth";
 import { jwt } from "better-auth/plugins/jwt";
 import { AUTH_PROVIDER } from "#/lib/account";
 
-export const DEFAULT_AUTH_SERVER_URL = "https://auth.aranlucas.workers.dev";
+export const DEFAULT_AUTH_SERVER_URL = "https://auth.lucasarango.space";
 
 export interface AuthEnvironment {
   /** The app's own D1 database, which holds users, sessions and signing keys. */

@@ -7,11 +7,11 @@ import { z } from "zod";
 
 const origin = "https://web.example.test";
 
-const issuer = "https://auth.aranlucas.workers.dev/api/auth";
+const issuer = "https://auth.lucasarango.space/api/auth";
 
 export const userInfoUrl = `${issuer}/oauth2/userinfo`;
 
-export const redirectTarget = "https://auth.aranlucas.workers.dev/moved";
+export const redirectTarget = "https://auth.lucasarango.space/moved";
 
 const webRoot = fileURLToPath(new URL("../../", import.meta.url));
 

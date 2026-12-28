@@ -25,7 +25,7 @@ export default defineConfig((ctx) => ({
         headSamplingRate: 0.1,
       },
     },
-    // Sign-in goes through the shared auth (https://auth.aranlucas.workers.dev). This Worker keeps
+    // Sign-in goes through the shared auth (https://auth.lucasarango.space). This Worker keeps
     // its own Better Auth session and signs the account tokens the auction API accepts. The dev
     // server gets the secrets and both origins from .env.schema. An old .dev.vars would replace them.
     env: {

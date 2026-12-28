@@ -7,7 +7,7 @@ import { SignJWT, generateKeyPair, exportJWK, jwtVerify, createLocalJWKSet } fro
 import { it, expect, vi, afterEach } from "vitest";
 import { authResponse, readAuthConfig } from "#/server/auth";
 
-const issuer = "https://auth.aranlucas.workers.dev/api/auth";
+const issuer = "https://auth.lucasarango.space/api/auth";
 const origin = "https://web.example.test";
 
 afterEach(() => {

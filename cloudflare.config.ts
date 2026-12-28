@@ -2,7 +2,7 @@ import { bindings, defineConfig, exports } from "cf/config";
 
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
-// People sign in to the Gavel Live web app with the shared auth (https://auth.aranlucas.workers.dev).
+// People sign in to the Gavel Live web app with the shared auth (https://auth.lucasarango.space).
 // The web app signs short-lived account tokens whose subject is the shared-auth user ID, and this
 // API verifies them against the web app's public JWKS.
 const WEB_APP_ORIGIN = "https://gavel-live-web.aranlucas.workers.dev";
