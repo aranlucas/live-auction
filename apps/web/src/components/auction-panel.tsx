@@ -38,11 +38,17 @@ interface AuctionPanelProps {
   showJoinDemo: boolean;
 }
 
+function secondsLeft(endsAt: number | null | undefined): number {
+  return endsAt
+    ? Math.max(0, differenceInSeconds(endsAt, Date.now(), { roundingMethod: "ceil" }))
+    : 0;
+}
+
 function useRemainingSeconds(endsAt: number | null | undefined): number {
-  const [remaining, setRemaining] = useState(0);
+  const [remaining, setRemaining] = useState(() => secondsLeft(endsAt));
+
   useEffect(() => {
-    const update = () =>
-      setRemaining(endsAt ? Math.max(0, differenceInSeconds(endsAt, Date.now())) : 0);
+    const update = () => setRemaining(secondsLeft(endsAt));
 
     update();
     const interval = window.setInterval(update, 250);
