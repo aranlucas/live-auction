@@ -155,7 +155,7 @@ function AuctionRoom({
       return command(roomConfig, action.action);
     },
     onSuccess: async (result) => {
-      toast.success(result.ok ? result.event.type : "Command completed");
+      toast.success(result.event.type);
       await queryClient.invalidateQueries({ queryKey: ["auction"] });
       await queryClient.invalidateQueries({ queryKey: ["auction-history"] });
     },
@@ -169,13 +169,11 @@ function AuctionRoom({
     retry: (failures, error) => failures === 0 && !isBidRejection(error),
     retryDelay: 250,
     onSuccess: (result) => {
-      if (result.ok) {
-        toast.success(result.event.type);
-        queryClient.invalidateQueries({ queryKey: ["auction"] }).catch(globalThis.reportError);
-        queryClient
-          .invalidateQueries({ queryKey: ["auction-history"] })
-          .catch(globalThis.reportError);
-      }
+      toast.success(result.event.type);
+      queryClient.invalidateQueries({ queryKey: ["auction"] }).catch(globalThis.reportError);
+      queryClient
+        .invalidateQueries({ queryKey: ["auction-history"] })
+        .catch(globalThis.reportError);
     },
     onError: (error) => toast.error(errorMessage(error)),
   });
@@ -190,7 +188,7 @@ function AuctionRoom({
       bidReceipt = `Bid pending · ${amount}`;
     } else if (bid.isError) {
       bidReceipt = `Bid rejected · ${amount} · ${bid.error.message}`;
-    } else if (bid.data?.ok && bid.data.event.type === "bid.accepted") {
+    } else if (bid.data?.event.type === "bid.accepted") {
       const { event, auction } = bid.data;
       bidReceipt = `Bid accepted · ${currency(event.payload.amountCents, auction.currency)} · Event #${event.sequence}`;
 

@@ -102,26 +102,6 @@ export const auctionViewSchema = z
   })
   .openapi("Auction");
 
-export const eventPayloadSchemas = {
-  "auction.created": z.strictObject({
-    title: z.string(),
-    currency: z.string(),
-    startPriceCents: z.int().positive(),
-  }),
-  "auction.started": z.strictObject({ endsAt: z.int().nonnegative() }),
-  "bid.accepted": z.strictObject({
-    bidId: z.string(),
-    amountCents: z.int().positive(),
-    extended: z.boolean(),
-    endsAt: z.int().nonnegative(),
-  }),
-  "auction.cancelled": z.strictObject({}),
-  "auction.closed": z.strictObject({
-    winnerId: z.string().nullable(),
-    amountCents: z.int().positive().nullable(),
-  }),
-} as const;
-
 const eventBaseFields = {
   sequence: z.int().positive(),
   actorId: z.string(),
@@ -133,27 +113,39 @@ export const auctionEventSchema = z
     z.strictObject({
       ...eventBaseFields,
       type: z.literal("auction.created"),
-      payload: eventPayloadSchemas["auction.created"],
+      payload: z.strictObject({
+        title: z.string(),
+        currency: z.string(),
+        startPriceCents: z.int().positive(),
+      }),
     }),
     z.strictObject({
       ...eventBaseFields,
       type: z.literal("auction.started"),
-      payload: eventPayloadSchemas["auction.started"],
+      payload: z.strictObject({ endsAt: z.int().nonnegative() }),
     }),
     z.strictObject({
       ...eventBaseFields,
       type: z.literal("bid.accepted"),
-      payload: eventPayloadSchemas["bid.accepted"],
+      payload: z.strictObject({
+        bidId: z.string(),
+        amountCents: z.int().positive(),
+        extended: z.boolean(),
+        endsAt: z.int().nonnegative(),
+      }),
     }),
     z.strictObject({
       ...eventBaseFields,
       type: z.literal("auction.cancelled"),
-      payload: eventPayloadSchemas["auction.cancelled"],
+      payload: z.strictObject({}),
     }),
     z.strictObject({
       ...eventBaseFields,
       type: z.literal("auction.closed"),
-      payload: eventPayloadSchemas["auction.closed"],
+      payload: z.strictObject({
+        winnerId: z.string().nullable(),
+        amountCents: z.int().positive().nullable(),
+      }),
     }),
   ])
   .openapi("AuctionEvent");
@@ -286,7 +278,7 @@ export type AuctionEvent = z.infer<typeof auctionEventSchema>;
 export type AuctionEventType = AuctionEvent["type"];
 
 export type EventPayloadByType = {
-  [Type in AuctionEventType]: z.infer<(typeof eventPayloadSchemas)[Type]>;
+  [Type in AuctionEventType]: Extract<AuctionEvent, { type: Type }>["payload"];
 };
 
 export type AuctionActionSuccess = z.infer<typeof auctionActionSuccessSchema>;

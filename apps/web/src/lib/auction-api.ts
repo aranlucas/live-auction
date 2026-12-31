@@ -1,13 +1,13 @@
 import type { z } from "zod";
 import {
-  auctionActionResultSchema,
+  auctionActionSuccessSchema,
   createAuctionInputSchema,
-  demoBidderSessionResultSchema,
-  demoSessionResultSchema,
-  historyResultSchema,
+  demoBidderSessionSuccessSchema,
+  demoSessionSuccessSchema,
+  historySuccessSchema,
   operationFailureSchema,
-  readResultSchema,
-  type AuctionActionResult,
+  readSuccessSchema,
+  type AuctionActionSuccess,
   type CreateAuctionInput,
   type HistoryResult,
   type ReadResult,
@@ -41,17 +41,8 @@ export class AuctionApiError extends Error {
   }
 }
 
-interface ApiResult {
-  ok: boolean;
-}
-
-type Success<T> = Extract<T, { ok: true }>;
-
 /** Throws an AuctionApiError for any failure body or non-2xx response, so callers see successes only. */
-async function readResponse<T extends ApiResult>(
-  response: Response,
-  schema: z.ZodType<T>,
-): Promise<Success<T>> {
+async function readResponse<T>(response: Response, schema: z.ZodType<T>): Promise<T> {
   const body: unknown = await (response.ok ? response.json() : response.json().catch(() => null));
   const failure = operationFailureSchema.safeParse(body);
 
@@ -68,9 +59,7 @@ async function readResponse<T extends ApiResult>(
     );
   }
 
-  // SAFETY: every ok:false body matches operationFailureSchema, which is thrown above, so a body
-  // that parses as T here has ok: true.
-  return schema.parse(body) as Success<T>;
+  return schema.parse(body);
 }
 
 function endpoint(config: TestRoomConfig, path = ""): URL {
@@ -85,7 +74,7 @@ export async function requestDemoSession(apiBaseUrl: string): Promise<TestRoomCo
     method: "POST",
   });
 
-  const result = await readResponse(response, demoSessionResultSchema);
+  const result = await readResponse(response, demoSessionSuccessSchema);
 
   return {
     apiBaseUrl,
@@ -105,7 +94,7 @@ export async function requestDemoBidderSession(
     { method: "POST" },
   );
 
-  const result = await readResponse(response, demoBidderSessionResultSchema);
+  const result = await readResponse(response, demoBidderSessionSuccessSchema);
 
   return {
     apiBaseUrl,
@@ -116,12 +105,12 @@ export async function requestDemoBidderSession(
   };
 }
 
-async function request<T extends ApiResult>(
+async function request<T>(
   schema: z.ZodType<T>,
   url: URL,
   token: string,
   init?: RequestInit,
-): Promise<Success<T>> {
+): Promise<T> {
   const headers = new Headers(init?.headers);
   headers.set("Authorization", `Bearer ${token}`);
   const response = await fetch(url, { ...init, headers });
@@ -134,7 +123,7 @@ export function readAuction(
   token: string,
   signal?: AbortSignal,
 ): Promise<ReadResult> {
-  return request(readResultSchema, endpoint(config), token, { signal });
+  return request(readSuccessSchema, endpoint(config), token, { signal });
 }
 
 /** The API returns at most this many events per history read. */
@@ -149,19 +138,19 @@ export async function readHistory(
   url.searchParams.set("afterSequence", "0");
   url.searchParams.set("limit", String(HISTORY_LIMIT));
 
-  const result = await request(historyResultSchema, url, token, { signal });
+  const result = await request(historySuccessSchema, url, token, { signal });
 
   if (result.auction.version > HISTORY_LIMIT) {
     url.searchParams.set("afterSequence", String(result.auction.version - HISTORY_LIMIT));
 
-    return request(historyResultSchema, url, token, { signal });
+    return request(historySuccessSchema, url, token, { signal });
   }
 
   return result;
 }
 
-export function createAuction(config: TestRoomConfig): Promise<AuctionActionResult> {
-  return request(auctionActionResultSchema, endpoint(config), config.sellerToken, {
+export function createAuction(config: TestRoomConfig): Promise<AuctionActionSuccess> {
+  return request(auctionActionSuccessSchema, endpoint(config), config.sellerToken, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(defaultAuctionInput),
@@ -171,8 +160,8 @@ export function createAuction(config: TestRoomConfig): Promise<AuctionActionResu
 export function command(
   config: TestRoomConfig,
   action: "start" | "close" | "cancel",
-): Promise<AuctionActionResult> {
-  return request(auctionActionResultSchema, endpoint(config, `/${action}`), config.sellerToken, {
+): Promise<AuctionActionSuccess> {
+  return request(auctionActionSuccessSchema, endpoint(config, `/${action}`), config.sellerToken, {
     method: "POST",
     headers: { "Idempotency-Key": `${action}-${crypto.randomUUID()}` },
   });
@@ -182,8 +171,8 @@ export function placeBid(
   config: TestRoomConfig,
   amountCents: number,
   idempotencyKey: string,
-): Promise<AuctionActionResult> {
-  return request(auctionActionResultSchema, endpoint(config, "/bids"), config.bidderToken, {
+): Promise<AuctionActionSuccess> {
+  return request(auctionActionSuccessSchema, endpoint(config, "/bids"), config.bidderToken, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
