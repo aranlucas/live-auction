@@ -165,7 +165,7 @@ export function SetupDialog({
                       </form.Field>
                     ))}
                   </div>
-                )}{" "}
+                )}
               <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
                 {([canSubmit, isSubmitting]) => (
                   <button

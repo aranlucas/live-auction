@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { differenceInSeconds } from "date-fns";
 import { useForm } from "@tanstack/react-form";
 import {
   CircleDollarSign,
@@ -39,9 +38,7 @@ interface AuctionPanelProps {
 }
 
 function secondsLeft(endsAt: number | null | undefined): number {
-  return endsAt
-    ? Math.max(0, differenceInSeconds(endsAt, Date.now(), { roundingMethod: "ceil" }))
-    : 0;
+  return endsAt ? Math.max(0, Math.ceil((endsAt - Date.now()) / 1_000)) : 0;
 }
 
 function useRemainingSeconds(endsAt: number | null | undefined): number {
@@ -205,7 +202,7 @@ function LoadedAuctionPanel({
   onOpenSetup,
 }: LoadedAuctionPanelProps) {
   const remainingSeconds = useRemainingSeconds(auction.endsAt);
-  const nextMinimum = auction.nextMinimumBidCents ?? 10_000;
+  const nextMinimum = auction.nextMinimumBidCents;
   const isLive = auction.state === "LIVE";
 
   const decimals = currencyDecimals(auction.currency);
