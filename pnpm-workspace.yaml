@@ -11,4 +11,4 @@ minimumReleaseAgeExclude:
   - "@aranlucas/*"
 overrides:
   "ws@>=8.0.0 <8.23.2": "^8.23.2"
-  "js-yaml@4": 4.3.2
+  "js-yaml@4": 4.3.3
