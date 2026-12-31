@@ -8,7 +8,6 @@ import {
   realtimeEventMessageSchema,
   type AuctionEvent,
   type AuctionEventType,
-  type AuctionState,
   type AuctionView,
   type AuctionActionResult,
   type AuctionActionSuccess,
@@ -63,10 +62,6 @@ const idempotencyRecordSchema = z.strictObject({
 
 type AuctionRow = z.infer<typeof auctionRowSchema>;
 
-type EventRow = z.infer<typeof eventRowSchema>;
-
-type IdempotencyRecord = z.infer<typeof idempotencyRecordSchema>;
-
 interface AuctionActionOutcome {
   result: AuctionActionResult;
   published?: AuctionActionSuccess;
@@ -79,6 +74,10 @@ type SchemaVersionResult = {
 const failure = (status: number, code: string, message: string): OperationFailure => ({
   ok: false,
   error: { status, code, message },
+});
+
+const reject = (status: number, code: string, message: string): AuctionActionOutcome => ({
+  result: failure(status, code, message),
 });
 
 export class Auction extends DurableObject<Env> {
@@ -249,7 +248,7 @@ export class Auction extends DurableObject<Env> {
 
     if (existing) {
       if (this.matchesCreate(existing, auctionId, sellerId, input)) {
-        const event = this.readEvent(1);
+        const [event] = this.readEvents(0, 1);
 
         return event
           ? auctionActionSuccessSchema.parse({
@@ -294,12 +293,7 @@ export class Auction extends DurableObject<Env> {
         startPriceCents: input.startPriceCents,
       });
 
-      return auctionActionSuccessSchema.parse({
-        ok: true,
-        auction: this.toView(this.requireAuctionRow()),
-        event,
-        replayed: false,
-      });
+      return this.committed(event);
     });
 
     this.publish(result);
@@ -368,9 +362,7 @@ export class Auction extends DurableObject<Env> {
 
     return this.transact(async (row) => {
       if (row.seller_id !== sellerId) {
-        return {
-          result: failure(403, "FORBIDDEN", "Only the seller can start this auction"),
-        };
+        return reject(403, "FORBIDDEN", "Only the seller can start this auction");
       }
 
       const replay = this.replayIdempotentRequest(sellerId, idempotencyKey, "start", "");
@@ -384,9 +376,7 @@ export class Auction extends DurableObject<Env> {
       }
 
       if (row.state !== "DRAFT") {
-        return {
-          result: failure(409, "INVALID_STATE", "Only a draft auction can be started"),
-        };
+        return reject(409, "INVALID_STATE", "Only a draft auction can be started");
       }
 
       const endsAt = now + row.duration_seconds * 1_000;
@@ -400,12 +390,7 @@ export class Auction extends DurableObject<Env> {
       );
       const event = this.insertEvent(sequence, "auction.started", sellerId, now, { endsAt });
 
-      const result = auctionActionSuccessSchema.parse({
-        ok: true,
-        auction: this.toView(this.requireAuctionRow()),
-        event,
-        replayed: false,
-      });
+      const result = this.committed(event);
 
       this.storeIdempotencyRecord(sellerId, idempotencyKey, "start", "", result, now);
       await this.ctx.storage.setAlarm(endsAt);
@@ -425,9 +410,7 @@ export class Auction extends DurableObject<Env> {
     return this.transact(async (row) => {
       // Roles come from separate tokens, so the seller's identity can also hold a bidder token.
       if (row.seller_id === bidderId) {
-        return {
-          result: failure(403, "SELLER_CANNOT_BID", "The seller cannot bid on their own auction"),
-        };
+        return reject(403, "SELLER_CANNOT_BID", "The seller cannot bid on their own auction");
       }
 
       const replay = this.replayIdempotentRequest(bidderId, idempotencyKey, "bid", fingerprint);
@@ -440,24 +423,14 @@ export class Auction extends DurableObject<Env> {
         return { result: replay };
       }
 
-      if (row.state === "LIVE" && row.ends_at !== null && row.ends_at <= now) {
-        const closed = this.closeAtSync(now, "system");
-        await this.ctx.storage.deleteAlarm();
+      const overdue = await this.settleOverdue(row, now);
 
-        return {
-          result: failure(409, "AUCTION_ENDED", "The auction has ended"),
-          published: closed ?? undefined,
-        };
+      if (overdue) {
+        return overdue;
       }
 
       if (row.state !== "LIVE" || row.ends_at === null) {
-        return {
-          result: failure(
-            409,
-            "AUCTION_NOT_LIVE",
-            "Bids are accepted only while the auction is live",
-          ),
-        };
+        return reject(409, "AUCTION_NOT_LIVE", "Bids are accepted only while the auction is live");
       }
 
       const minimum =
@@ -466,20 +439,16 @@ export class Auction extends DurableObject<Env> {
           : row.current_price_cents + row.min_increment_cents;
 
       if (amountCents < minimum) {
-        return {
-          result: failure(409, "BID_TOO_LOW", `Bid must be at least ${minimum} cents`),
-        };
+        return reject(409, "BID_TOO_LOW", `Bid must be at least ${minimum} cents`);
       }
 
       // Every accepted bid must leave a representable next minimum in the public snapshot.
       if (amountCents > Number.MAX_SAFE_INTEGER - row.min_increment_cents) {
-        return {
-          result: failure(
-            409,
-            "BID_TOO_HIGH",
-            "Bid plus the minimum increment must stay within safe integer cents",
-          ),
-        };
+        return reject(
+          409,
+          "BID_TOO_HIGH",
+          "Bid plus the minimum increment must stay within safe integer cents",
+        );
       }
 
       const sequence = row.version + 1;
@@ -514,12 +483,7 @@ export class Auction extends DurableObject<Env> {
         endsAt,
       });
 
-      const result = auctionActionSuccessSchema.parse({
-        ok: true,
-        auction: this.toView(this.requireAuctionRow()),
-        event,
-        replayed: false,
-      });
+      const result = this.committed(event);
 
       this.storeIdempotencyRecord(bidderId, idempotencyKey, "bid", fingerprint, result, now);
 
@@ -536,9 +500,7 @@ export class Auction extends DurableObject<Env> {
 
     return this.transact(async (row) => {
       if (row.seller_id !== sellerId) {
-        return {
-          result: failure(403, "FORBIDDEN", "Only the seller can close this auction"),
-        };
+        return reject(403, "FORBIDDEN", "Only the seller can close this auction");
       }
 
       const replay = this.replayIdempotentRequest(sellerId, idempotencyKey, "close", "");
@@ -548,35 +510,22 @@ export class Auction extends DurableObject<Env> {
       }
 
       if (row.state === "CLOSED") {
-        return {
-          result: failure(409, "ALREADY_CLOSED", "The auction is already closed"),
-        };
+        return reject(409, "ALREADY_CLOSED", "The auction is already closed");
       }
 
       if (row.state !== "LIVE" || row.ends_at === null) {
-        return {
-          result: failure(409, "INVALID_STATE", "Only a live auction can be closed"),
-        };
+        return reject(409, "INVALID_STATE", "Only a live auction can be closed");
       }
 
       if (row.ends_at > now) {
-        return {
-          result: failure(
-            409,
-            "AUCTION_NOT_ENDED",
-            "The seller cannot close the auction before its deadline",
-          ),
-        };
+        return reject(
+          409,
+          "AUCTION_NOT_ENDED",
+          "The seller cannot close the auction before its deadline",
+        );
       }
 
-      const result = this.closeAtSync(now, sellerId);
-
-      if (!result) {
-        return {
-          result: failure(409, "INVALID_STATE", "The auction could not be closed"),
-        };
-      }
-
+      const result = this.closeAtSync(row, now, sellerId);
       this.storeIdempotencyRecord(sellerId, idempotencyKey, "close", "", result, now);
       await this.ctx.storage.deleteAlarm();
 
@@ -589,9 +538,7 @@ export class Auction extends DurableObject<Env> {
 
     return this.transact(async (row) => {
       if (row.seller_id !== sellerId) {
-        return {
-          result: failure(403, "FORBIDDEN", "Only the seller can cancel this auction"),
-        };
+        return reject(403, "FORBIDDEN", "Only the seller can cancel this auction");
       }
 
       const replay = this.replayIdempotentRequest(sellerId, idempotencyKey, "cancel", "");
@@ -600,20 +547,14 @@ export class Auction extends DurableObject<Env> {
         return { result: replay };
       }
 
-      if (row.state === "LIVE" && row.ends_at !== null && row.ends_at <= now) {
-        const closed = this.closeAtSync(now, "system");
-        await this.ctx.storage.deleteAlarm();
+      const overdue = await this.settleOverdue(row, now);
 
-        return {
-          result: failure(409, "AUCTION_ENDED", "The auction has ended"),
-          published: closed ?? undefined,
-        };
+      if (overdue) {
+        return overdue;
       }
 
       if (row.state !== "DRAFT" && row.state !== "LIVE") {
-        return {
-          result: failure(409, "INVALID_STATE", "Only a draft or live auction can be cancelled"),
-        };
+        return reject(409, "INVALID_STATE", "Only a draft or live auction can be cancelled");
       }
 
       const sequence = row.version + 1;
@@ -625,12 +566,7 @@ export class Auction extends DurableObject<Env> {
       );
       const event = this.insertEvent(sequence, "auction.cancelled", sellerId, now, {});
 
-      const result = auctionActionSuccessSchema.parse({
-        ok: true,
-        auction: this.toView(this.requireAuctionRow()),
-        event,
-        replayed: false,
-      });
+      const result = this.committed(event);
 
       this.storeIdempotencyRecord(sellerId, idempotencyKey, "cancel", "", result, now);
       await this.ctx.storage.deleteAlarm();
@@ -677,6 +613,18 @@ export class Auction extends DurableObject<Env> {
     return outcome.result;
   }
 
+  /** Closes an auction whose deadline passed before the alarm ran, and rejects the late command. */
+  private async settleOverdue(row: AuctionRow, now: number): Promise<AuctionActionOutcome | null> {
+    if (row.state !== "LIVE" || row.ends_at === null || row.ends_at > now) {
+      return null;
+    }
+
+    const published = this.closeAtSync(row, now, "system");
+    await this.ctx.storage.deleteAlarm();
+
+    return { ...reject(409, "AUCTION_ENDED", "The auction has ended"), published };
+  }
+
   private async closeIfDue(now: number): Promise<void> {
     const row = this.readAuctionRow();
 
@@ -685,7 +633,8 @@ export class Auction extends DurableObject<Env> {
     }
 
     const closed = await this.ctx.storage.transaction(async () => {
-      const result = this.closeAtSync(now, "system");
+      const current = this.readAuctionRow();
+      const result = current?.state === "LIVE" ? this.closeAtSync(current, now, "system") : null;
       await this.ctx.storage.deleteAlarm();
 
       return result;
@@ -696,13 +645,7 @@ export class Auction extends DurableObject<Env> {
     }
   }
 
-  private closeAtSync(now: number, actorId: string): AuctionActionSuccess | null {
-    const row = this.readAuctionRow();
-
-    if (row?.state !== "LIVE") {
-      return null;
-    }
-
+  private closeAtSync(row: AuctionRow, now: number, actorId: string): AuctionActionSuccess {
     const sequence = row.version + 1;
     this.ctx.storage.sql.exec(
       `UPDATE auction SET state = 'CLOSED', version = ?, closed_at = ?,
@@ -717,14 +660,17 @@ export class Auction extends DurableObject<Env> {
       amountCents: row.current_price_cents,
     });
 
-    const result = auctionActionSuccessSchema.parse({
+    return this.committed(event);
+  }
+
+  /** The result of a command that just wrote the auction row and this event. */
+  private committed(event: AuctionEvent): AuctionActionSuccess {
+    return auctionActionSuccessSchema.parse({
       ok: true,
       auction: this.toView(this.requireAuctionRow()),
       event,
       replayed: false,
     });
-
-    return result;
   }
 
   private replayIdempotentRequest(
@@ -746,7 +692,7 @@ export class Auction extends DurableObject<Env> {
       return null;
     }
 
-    const stored: IdempotencyRecord = idempotencyRecordSchema.parse(raw);
+    const stored = idempotencyRecordSchema.parse(raw);
 
     if (stored.action_type !== actionType || stored.request_fingerprint !== fingerprint) {
       return failure(
@@ -820,30 +766,18 @@ export class Auction extends DurableObject<Env> {
         limit,
       )
       .toArray()
-      .map((row) => this.toEvent(eventRowSchema.parse(row)));
-  }
+      .map((raw) => {
+        const row = eventRowSchema.parse(raw);
+        const payload: unknown = JSON.parse(row.payload_json);
 
-  private readEvent(sequence: number): AuctionEvent | null {
-    const row = this.ctx.storage.sql
-      .exec<Record<string, SqlStorageValue>>(
-        "SELECT sequence, type, actor_id, occurred_at, payload_json FROM events WHERE sequence = ?",
-        sequence,
-      )
-      .toArray()[0];
-
-    return row ? this.toEvent(eventRowSchema.parse(row)) : null;
-  }
-
-  private toEvent(row: EventRow): AuctionEvent {
-    const payload: unknown = JSON.parse(row.payload_json);
-
-    return auctionEventSchema.parse({
-      sequence: row.sequence,
-      type: row.type,
-      actorId: row.actor_id,
-      occurredAt: row.occurred_at,
-      payload,
-    });
+        return auctionEventSchema.parse({
+          sequence: row.sequence,
+          type: row.type,
+          actorId: row.actor_id,
+          occurredAt: row.occurred_at,
+          payload,
+        });
+      });
   }
 
   private readAuctionRow(): AuctionRow | null {
@@ -870,7 +804,7 @@ export class Auction extends DurableObject<Env> {
       sellerId: row.seller_id,
       title: row.title,
       currency: row.currency,
-      state: row.state satisfies AuctionState,
+      state: row.state,
       startPriceCents: row.start_price_cents,
       currentPriceCents: row.current_price_cents,
       nextMinimumBidCents:
