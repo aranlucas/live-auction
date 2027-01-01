@@ -6,6 +6,9 @@ import { authClient } from "#/lib/auth-client";
 // Account tokens expire after 15 minutes; refresh well before that.
 const TOKEN_REFRESH_MS = 10 * 60_000;
 
+// After a failed refresh, try again while the current token still works.
+const TOKEN_RETRY_MS = 30_000;
+
 export function useAccount() {
   const queryClient = useQueryClient();
   const session = authClient.useSession();
@@ -16,7 +19,8 @@ export function useAccount() {
     queryFn: ({ signal }) => fetchAccountToken(signal),
     enabled: Boolean(sessionId),
     staleTime: TOKEN_REFRESH_MS,
-    refetchInterval: TOKEN_REFRESH_MS,
+    refetchInterval: (query) =>
+      query.state.status === "error" ? TOKEN_RETRY_MS : TOKEN_REFRESH_MS,
     retry: false,
   });
 

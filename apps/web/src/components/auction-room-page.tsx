@@ -38,6 +38,13 @@ interface BidRequest {
   key: string;
 }
 
+/** A retry was refused before the auction could say whether it accepted the original request. */
+class UnconfirmedBidError extends Error {}
+
+function isRefusedBeforeAuction(error: Error) {
+  return error instanceof AuctionApiError && (error.status === 401 || error.status === 429);
+}
+
 function isBidRejection(error: Error) {
   return error instanceof AuctionApiError && error.status < 500 && error.code !== "HTTP_ERROR";
 }
@@ -162,11 +169,27 @@ function AuctionRoom({
     onError: (error) => toast.error(errorMessage(error)),
   });
 
+  const unconfirmedBidKey = useRef<string | null>(null);
+
+  const sendBid = ({ amountCents, key }: BidRequest) =>
+    placeBid(roomConfig, amountCents, key).catch((error: Error) => {
+      if (unconfirmedBidKey.current === key && isRefusedBeforeAuction(error)) {
+        throw new UnconfirmedBidError(errorMessage(error), { cause: error });
+      }
+
+      if (!isBidRejection(error)) {
+        unconfirmedBidKey.current = key;
+      }
+
+      throw error;
+    });
+
   const bid = useMutation({
     // The token is left out so a scheduled account-token refresh keeps the pending bid and receipt.
     mutationKey: ["bid", roomConfig.apiBaseUrl, roomConfig.auctionId],
-    mutationFn: ({ amountCents, key }: BidRequest) => placeBid(roomConfig, amountCents, key),
-    retry: (failures, error) => failures === 0 && !isBidRejection(error),
+    mutationFn: sendBid,
+    retry: (failures, error) =>
+      failures === 0 && !isBidRejection(error) && !(error instanceof UnconfirmedBidError),
     retryDelay: 250,
     onSuccess: (result) => {
       toast.success(result.event.type);

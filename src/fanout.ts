@@ -14,6 +14,8 @@ const MAX_CONNECTIONS_PER_SHARD = 2_000;
 
 const RETAINED_EVENTS = 500;
 
+const RESERVED_CLOSE_CODES = new Set([1004, 1005, 1006, 1015]);
+
 export const attachmentSchema = z.strictObject({
   actor: actorSchema,
   auctionId: auctionIdSchema,
@@ -211,7 +213,13 @@ export class AuctionFanout extends DurableObject<Env> {
   }
 
   webSocketClose(socket: WebSocket, code: number, reason: string): void {
-    socket.close(code, reason);
+    // A browser that closes without a status reports 1005. Reserved codes cannot be sent back, and
+    // throwing here would leave the closing handshake unfinished.
+    if (RESERVED_CLOSE_CODES.has(code)) {
+      socket.close();
+    } else {
+      socket.close(code, reason);
+    }
   }
 
   webSocketError(socket: WebSocket): void {
