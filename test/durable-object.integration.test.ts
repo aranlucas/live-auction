@@ -343,3 +343,34 @@ it.each(["expiry", "revocation", "removal", "revoked-before-publish"])(
     expect(await closed).toBe(1008);
   },
 );
+
+it.each([
+  { sent: undefined, received: 1005 },
+  { sent: 4000, received: 4000 },
+])(
+  "completes the closing handshake when a viewer closes with $sent",
+  async ({ sent, received }) => {
+    const id = `socket-close-${received}`;
+    await createAndStart(id);
+
+    const response = await request(`/v1/auctions/${id}/events`, {
+      headers: {
+        Upgrade: "websocket",
+        "Sec-WebSocket-Protocol": await websocketProtocols("socket-viewer", "viewer"),
+      },
+    });
+
+    const socket = response.webSocket;
+    assert.ok(socket);
+    const initial = nextSocketMessage(socket);
+    socket.accept();
+    await initial;
+
+    const closed = new Promise<number>((resolve) => {
+      socket.addEventListener("close", (event) => resolve(event.code));
+    });
+
+    socket.close(sent);
+    expect(await closed).toBe(received);
+  },
+);

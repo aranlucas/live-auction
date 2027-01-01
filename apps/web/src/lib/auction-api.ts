@@ -143,7 +143,11 @@ export async function readHistory(
   if (result.auction.version > HISTORY_LIMIT) {
     url.searchParams.set("afterSequence", String(result.auction.version - HISTORY_LIMIT));
 
-    return request(historySuccessSchema, url, token, { signal });
+    const latest = await request(historySuccessSchema, url, token, { signal });
+
+    // This page ends at the version the first read saw. Report that version, so a bid accepted
+    // between the two reads is not taken as already listed.
+    return { ...latest, auction: result.auction };
   }
 
   return result;

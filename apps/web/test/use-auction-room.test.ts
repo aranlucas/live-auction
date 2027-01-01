@@ -111,6 +111,7 @@ interface PendingRead {
 let signedIn = false;
 let signOutStatus = 200;
 let accountTokenSubject = "token-1";
+let accountTokenStatus = 200;
 
 const sessionBody = {
   session: {
@@ -254,6 +255,7 @@ beforeEach(() => {
   signedIn = false;
   signOutStatus = 200;
   accountTokenSubject = "token-1";
+  accountTokenStatus = 200;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("WebSocket", ScriptedSocket);
   ScriptedSocket.instances = [];
@@ -268,7 +270,12 @@ beforeEach(() => {
       }
 
       if (url.pathname === "/api/auth/token") {
-        return Promise.resolve(Response.json({ token: accountToken(accountTokenSubject) }));
+        return Promise.resolve(
+          Response.json(
+            { token: accountToken(accountTokenSubject) },
+            { status: accountTokenStatus },
+          ),
+        );
       }
 
       if (url.pathname === "/api/auth/sign-out") {
@@ -377,6 +384,45 @@ describe("useAuctionRoom live ledger", () => {
     await act(() => poll);
     await flush();
     expect(sequences()).toEqual([1, 2, 3, 4]);
+  });
+
+  it("keeps a bid pushed between the two reads of a long history", async () => {
+    let version = 150;
+    let socket: ScriptedSocket | null = null;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: URL, init?: RequestInit) => {
+        const url = new URL(input);
+
+        if (!url.pathname.endsWith("/history")) {
+          return pendingResponse(init);
+        }
+
+        const after = Number(url.searchParams.get("afterSequence"));
+
+        if (after > 0 && socket) {
+          version = 151;
+          await push(socket, 151);
+        }
+
+        return Response.json({
+          ok: true,
+          auction: auction(version),
+          events: Array.from({ length: version }, (_, index) => bidEvent(index + 1))
+            .slice(after)
+            .slice(0, 100),
+        });
+      }),
+    );
+    const connected = await connect(150);
+    await flush();
+    expect(sequences().at(-1)).toBe(150);
+
+    socket = connected;
+    await act(() => room.historyQuery.refetch());
+    await flush();
+    expect(sequences().at(-1)).toBe(151);
   });
 });
 
@@ -754,6 +800,26 @@ function customBidInput(): HTMLInputElement {
   return input;
 }
 
+async function loseBidReplies() {
+  await act(() => {
+    container.querySelector<HTMLButtonElement>(".bid-button")?.click();
+
+    return Promise.resolve();
+  });
+  const lost = nextRead();
+  lost.reject(new TypeError("Lost response"));
+  await act(async () => {
+    await vi.waitFor(() => expect(pending).toHaveLength(1));
+  });
+
+  return { key: lost.key, retry: nextRead() };
+}
+
+const failed = (status: number, code: string) =>
+  Response.json({ ok: false, error: { status, code, message: "Not now" } }, { status });
+
+const receiptText = () => container.querySelector(".bid-receipt")?.textContent;
+
 async function type(input: HTMLInputElement, value: string) {
   await act(() => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
@@ -842,6 +908,65 @@ describe("custom bid field", () => {
   });
 });
 
+describe("unconfirmed bid", () => {
+  it.each([
+    [401, "UNAUTHENTICATED"],
+    [429, "RATE_LIMITED"],
+  ])("stays unconfirmed when its retry is refused with %i", async (status, code) => {
+    withBidder();
+    await renderRoomPage();
+    await complete(nextRead(), auction(7));
+    await openSocket();
+    const { key, retry } = await loseBidReplies();
+    retry.resolve(failed(status, code));
+    await vi.waitFor(async () => {
+      await flush();
+      expect(receiptText()).toBe("Bid pending · $71Retry confirmation");
+    });
+
+    // The same refusal on a manual retry says no more about the first request than before.
+    const confirm = async (response: Response) => {
+      await act(() => {
+        container.querySelector<HTMLButtonElement>(".bid-receipt button")?.click();
+
+        return Promise.resolve();
+      });
+      const again = nextRead();
+      expect(again.key).toBe(key);
+      again.resolve(response);
+    };
+
+    await confirm(failed(status, code));
+    await vi.waitFor(async () => {
+      await flush();
+      expect(receiptText()).toBe("Bid pending · $71Retry confirmation");
+    });
+
+    await confirm(failed(409, "BID_TOO_LOW"));
+    await vi.waitFor(async () => {
+      await flush();
+      expect(receiptText()).toBe("Bid rejected · $71 · Not now");
+    });
+  });
+
+  it("is rejected when the first request is rate limited", async () => {
+    withBidder();
+    await renderRoomPage();
+    await complete(nextRead(), auction(7));
+    await openSocket();
+    await act(() => {
+      container.querySelector<HTMLButtonElement>(".bid-button")?.click();
+
+      return Promise.resolve();
+    });
+    nextRead().resolve(failed(429, "RATE_LIMITED"));
+    await vi.waitFor(async () => {
+      await flush();
+      expect(receiptText()).toBe("Bid rejected · $71 · Not now");
+    });
+  });
+});
+
 // The Better Auth client caches the session between tests; this makes it read the stubbed one again.
 const reloadSession = () => authClient.$store.notify("$sessionSignal");
 
@@ -891,6 +1016,31 @@ describe("signed-in account", () => {
     expect(container.querySelector("#auction-title")?.textContent).toBe("Camera");
     expect(customBidInput().value).toBe("700");
     expect(container.querySelector(".bid-receipt")?.textContent).toContain("Retry confirmation");
+  });
+
+  it("replaces the account token before it expires when one refresh fails", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+
+    try {
+      signedIn = true;
+      reloadSession();
+      await renderRoomPage();
+      await vi.waitFor(() => expect(pending).toHaveLength(1));
+      await complete(nextRead(), auction(7));
+
+      accountTokenStatus = 503;
+      await act(() => vi.advanceTimersByTimeAsync(10 * 60_000));
+      await flush();
+      expect(container.querySelector(".error-banner")?.textContent).toContain("HTTP 503");
+
+      accountTokenStatus = 200;
+      accountTokenSubject = "token-2";
+      await act(() => vi.advanceTimersByTimeAsync(4 * 60_000));
+      await flush();
+      expect(latestSocket().protocols).toContain(`auth.${accountToken("token-2")}`);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("tells the user when sign-out fails and keeps them signed in", async () => {
